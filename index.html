@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Showcase Picker</title>
+  <link rel="shortcut icon" href="https://www.wikitree.com/favicon.ico">
+
+  <!-- The same style sheets Tree Apps uses (WikiTree Developers Style Guide: Bootstrap 5.3, Roboto, wt-*.css). -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"
+    integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://www.wikitree.com/css/wt-vars.css">
+  <link rel="stylesheet" href="https://www.wikitree.com/css/wt-fonts.css">
+  <link rel="stylesheet" href="https://www.wikitree.com/css/wt-forms.css">
+  <link rel="stylesheet" href="https://www.wikitree.com/css/wt-buttons.css">
+  <link rel="stylesheet" href="https://www.wikitree.com/css/wt-links.css">
+  <link rel="stylesheet" href="https://www.wikitree.com/css/wt-components.css">
+  <link rel="stylesheet" href="https://www.wikitree.com/css/wt-content.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,400;0,700;1,400;1,700&family=Roboto+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/showcase.css">
+</head>
+<body>
+  <main class="container py-3" id="Main">
+    <div id="Status" aria-live="polite"></div>
+
+    <h1>Showcase Picker</h1>
+    <p class="lead">Every showcase pool in one place, so the week's four features can be picked in minutes. Press <b>Choose</b> on the
+      row you pick, so everyone can see what was chosen, then <b>Copy values</b> and paste the labeled lines into the Social Scheduler template.</p>
+    <p class="sp-updated" id="Updated"></p>
+    <div id="Backend"></div>
+
+    <div id="Week"></div>
+
+    <div id="Picks"></div>
+
+    <ul class="nav nav-tabs mb-lg-4 mb-3" id="Tabs" role="tablist">
+      <li class="nav-item" role="presentation"><button class="nav-link active" id="Tab-ons" role="tab" aria-selected="true" aria-controls="Panel-ons" data-tab="ons" type="button">One Name Studies (Tuesday)</button></li>
+      <li class="nav-item" role="presentation"><button class="nav-link" id="Tab-ops" role="tab" aria-selected="false" aria-controls="Panel-ops" data-tab="ops" type="button" tabindex="-1">One Place Studies (Wednesday)</button></li>
+      <li class="nav-item" role="presentation"><button class="nav-link" id="Tab-projects" role="tab" aria-selected="false" aria-controls="Panel-projects" data-tab="projects" type="button" tabindex="-1">Projects (Thursday)</button></li>
+      <li class="nav-item" role="presentation"><button class="nav-link" id="Tab-cemeteries" role="tab" aria-selected="false" aria-controls="Panel-cemeteries" data-tab="cemeteries" type="button" tabindex="-1">Cemeteries (Friday)</button></li>
+    </ul>
+
+    <section id="Panel-ons" role="tabpanel" aria-labelledby="Tab-ons"></section>
+    <section id="Panel-ops" role="tabpanel" aria-labelledby="Tab-ops" hidden></section>
+    <section id="Panel-projects" role="tabpanel" aria-labelledby="Tab-projects" hidden></section>
+    <section id="Panel-cemeteries" role="tabpanel" aria-labelledby="Tab-cemeteries" hidden></section>
+
+    <section class="mt-lg-4 mt-3" id="Checks"></section>
+  </main>
+
+  <footer class="container pb-3 sp-footer" id="Footer"></footer>
+  <dialog class="sp-dialog" id="Confirm" aria-labelledby="ConfirmTitle"></dialog>
+  <div class="sp-toast" id="Toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- The data written by tools/export.mjs. If this file is missing, the page reads the data/*.json files instead (that needs a web server). -->
+  <script src="data/data.js"></script>
+  <script src="js/app.bundle.js" defer></script>
+</body>
+</html>

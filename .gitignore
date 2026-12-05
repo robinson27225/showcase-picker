@@ -1,0 +1,10 @@
+.DS_Store
+node_modules/
+
+# The data comes from private sheets and Abby's schedule, so it is never committed.
+# Run `npm run export` after the raw files in data/raw/ are refreshed.
+data/raw/
+data/*.json
+data/data.js
+.tmp.drive*/
+.claude/

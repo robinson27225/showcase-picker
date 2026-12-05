@@ -1,0 +1,113 @@
+/* Showcase Picker: small additions on top of Bootstrap and the WikiTree style sheets.
+   Colors are the WikiTree Developers Style Guide's: gold #fcb815, green #8fc641, dark green #25422d, link green #008000. */
+
+:root {
+  --sp-green: #8fc641;
+  --sp-dark: #25422d;
+  --sp-gold: #fcb815;
+  --sp-pale: #eeffee;
+  --sp-line: #dedecb;
+  --sp-muted: #666666;
+}
+
+body { font-family: Roboto, "Helvetica Neue", Arial, sans-serif; color: #333333; }
+h1 { color: var(--sp-dark); }
+.mono, .sp-num { font-family: "Roboto Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+.sp-num { text-align: end; white-space: nowrap; }
+.sp-muted { color: var(--sp-muted); font-size: .9rem; }
+.sp-updated { color: var(--sp-muted); font-size: .9rem; margin-top: -.5rem; }
+
+/* Tabs */
+.nav-tabs .nav-link { color: var(--sp-dark); font-weight: 500; }
+.nav-tabs .nav-link.active { border-bottom-color: #fff; border-top: 3px solid var(--sp-green); font-weight: 700; }
+
+/* Status alerts (top of the page, before the H1) */
+.status { padding: .5rem 1rem; margin-bottom: 1rem; border-radius: 4px; background: #fff7d6; border: 1px solid var(--sp-gold); }
+.status.red { background: #ffeeee; border-color: #cc0000; }
+.status.green { background: var(--sp-pale); border-color: var(--sp-green); }
+
+/* Boxes */
+.box { border: 1px solid var(--sp-line); border-radius: 6px; padding: .75rem 1rem; background: #f0f0eb; margin-bottom: 1rem; }
+.box.green { background: var(--sp-pale); border-color: var(--sp-green); border-width: 2px; }
+.box h3 { font-size: 1.05rem; margin: 0 0 .25rem; }
+.box p { margin-bottom: .25rem; }
+.box p:last-child { margin-bottom: 0; }
+
+/* Controls row */
+.sp-controls { display: flex; flex-wrap: wrap; gap: .75rem 1rem; align-items: end; margin-bottom: .75rem; }
+.sp-controls label { display: block; font-size: .85rem; color: var(--sp-muted); margin-bottom: .15rem; }
+.sp-controls .form-control, .sp-controls .form-select { min-width: 9rem; }
+.sp-controls .sp-search { min-width: 15rem; flex: 1 1 15rem; }
+.sp-check { display: flex; align-items: center; gap: .4rem; padding-bottom: .4rem; font-size: .95rem; }
+.sp-count { color: var(--sp-muted); font-size: .9rem; margin: 0 0 .4rem; }
+
+/* Tables */
+.sp-tablewrap { overflow-x: auto; }
+table.sp-table { width: 100%; font-size: .95rem; }
+table.sp-table th { white-space: nowrap; vertical-align: bottom; }
+table.sp-table th button { all: unset; cursor: pointer; font-weight: 700; color: var(--sp-dark); }
+table.sp-table th button:hover, table.sp-table th button:focus-visible { text-decoration: underline; outline: 2px solid transparent; }
+table.sp-table th button:focus-visible { outline-color: #1a5fb4; outline-offset: 2px; }
+table.sp-table th[aria-sort="ascending"] button::after { content: " \25B2"; font-size: .7em; }
+table.sp-table th[aria-sort="descending"] button::after { content: " \25BC"; font-size: .7em; }
+table.sp-table td { vertical-align: top; }
+table.sp-table tr.is-target > td { background: #fff7d6; }
+table.sp-table tr.is-picked > td { background: var(--sp-pale); }
+table.sp-table tr.is-muted > td { color: var(--sp-muted); }
+
+/* Badges: text that looks like a label */
+.sp-badge { display: inline-block; padding: .05rem .5rem; border-radius: 999px; font-size: .8rem; font-weight: 500; border: 1px solid var(--sp-line); background: #fff; white-space: nowrap; }
+.sp-badge.green { background: var(--sp-pale); border-color: var(--sp-green); color: var(--sp-dark); }
+.sp-badge.gold { background: #fff7d6; border-color: var(--sp-gold); color: #5a4300; }
+.sp-badge.red { background: #ffeeee; border-color: #cc0000; color: #8a0000; }
+
+/* The block that copy-values copies, shown so it can be checked first */
+.sp-values { margin-top: .5rem; }
+.sp-values pre { background: #fff; border: 1px solid var(--sp-line); border-radius: 4px; padding: .5rem .75rem; margin: 0 0 .5rem; white-space: pre-wrap; word-break: break-word; font-family: "Roboto Mono", ui-monospace, monospace; font-size: .85rem; }
+
+.sp-chips { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .35rem; }
+
+.sp-footer { color: var(--sp-muted); font-size: .9rem; border-top: 1px solid var(--sp-line); padding-top: .75rem; }
+.sp-footer a { color: inherit; }
+
+/* Copy confirmation */
+.sp-toast { position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%); background: var(--sp-dark); color: #fff; padding: .5rem 1rem; border-radius: 6px; box-shadow: 0 2px 10px rgba(0, 0, 0, .3); z-index: 10; max-width: 90vw; }
+
+.sp-checks ul { margin: .25rem 0 0; padding-left: 1.25rem; }
+.sp-checks li { margin-bottom: .15rem; }
+details summary { cursor: pointer; }
+
+@media (max-width: 575px) {
+  .sp-controls .form-control, .sp-controls .form-select { min-width: 0; width: 100%; }
+}
+
+/* Planning week bar and the continent chips on the One Place tab */
+.sp-week { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; justify-content: space-between; border: 1px solid #c9e8bd; background: #f4faf0; border-radius: 6px; padding: .5rem .75rem; margin-bottom: .25rem; }
+.sp-week .sp-muted { display: block; }
+.sp-weekbtns { display: flex; flex-wrap: wrap; gap: .5rem; }
+.sp-continents { list-style: none; padding: 0; margin: .5rem 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .5rem; }
+.sp-continents .sp-chip { border: 1px solid #ddd; border-radius: 6px; padding: .4rem .6rem; font-size: .85rem; background: #fff; }
+.sp-continents .sp-chip-suggested { border-color: #8fc641; background: #e3f3dc; }
+
+/* Choices */
+table.sp-table tr.is-chosen > td { background: #e3f3dc; box-shadow: inset 0 1px 0 #8fc641, inset 0 -1px 0 #8fc641; }
+.sp-pickbtns { display: inline-flex; flex-wrap: wrap; gap: .35rem; }
+.sp-pickslist { list-style: none; padding: 0; margin: .25rem 0 .5rem; }
+.sp-pickslist li { padding: .15rem 0; }
+.sp-pickday { display: inline-block; min-width: 8.5rem; font-family: "Roboto Mono", monospace; font-size: .85rem; }
+.sp-linkbtn { background: none; border: 0; padding: 0 0 0 .5rem; color: var(--bs-link-color, #0b6cb5); text-decoration: underline; cursor: pointer; font-size: .85rem; }
+
+/* Typed-in picks and the chosen box */
+.sp-custom { margin: .75rem 0; }
+.sp-custom > summary { cursor: pointer; font-weight: 700; }
+.sp-customgo { align-self: end; }
+.sp-chosenbox pre { margin: .25rem 0 .5rem; white-space: pre-wrap; }
+
+/* Host code, refresh, and the confirmation before a write */
+.sp-unlock { margin: .5rem 0; }
+.sp-unlock .form-control { max-width: 16rem; }
+.sp-error { color: #8a0000; font-weight: 700; margin: .35rem 0; }
+.sp-dialog { max-width: 40rem; width: calc(100% - 2rem); border: 1px solid var(--sp-green); border-radius: 8px; padding: 1rem 1.25rem; }
+.sp-dialog::backdrop { background: rgba(0, 0, 0, .4); }
+.sp-changes { padding-left: 1.1rem; }
+.sp-changes li { margin-bottom: .5rem; }

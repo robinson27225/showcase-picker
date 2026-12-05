@@ -1,0 +1,44 @@
+# Changelog
+
+Versions are `0.x` while the page is being tried out. The current version is shown in the page footer. To release: change
+`VERSION` and `RELEASED` in `js/config.js`, `version` in `package.json`, and add an entry here (a test checks they agree).
+Documentation-only changes (README) don't get a new version.
+
+## 0.1.0 (2026-12-03)
+First version, not yet uploaded to the Apps server.
+- **One page for the week's four showcase picks.** Four tabs: Projects (Thursday), One Name Studies (Tuesday), One Place
+  Studies (Wednesday), and Cemeteries (Friday). Each tab has search, sortable columns, and a date box that starts on the next
+  day of that showcase.
+- **Copy values.** Each row has a button that copies the placeholder values the Social Scheduler template asks for, one
+  labeled line each (for example `CEMETERY`, `N`, and `CATEGORY URL`). The page never writes post text.
+- **Theme match.** On the Projects and Cemeteries tabs, the week's row from Abby's Coordinated Feature Schedule shows first.
+  When its project sponsor or theme names a project, that project is marked and can be picked in one click.
+- **Cemeteries.** The region of the week, ranked candidates with profile counts, and a "not on the schedule within 12 months"
+  check that looks backward and forward. Candidates left out stay visible with the reason.
+- **Data from a refresh, not from the page.** `tools/export.mjs` turns the raw sheet and Trello rows in `data/raw/` into
+  `data/*.json` and `data/data.js`. The page shows when the data was captured and warns when it is more than 8 days old. It
+  also lists problems found in the sheets (a date that is not a Thursday, an image cell holding "88", and so on).
+- **One Place Studies.** Studies come from the Trello board. A study named in the week's theme, project sponsor, or Question
+  of the Week shows first and can be picked in one click. When none matches, the page says so and prompts for a choice.
+  The page says how many cards it read from each list when a list was only partly read.
+- **Choose.** A Choose button on every row records the pick for that showcase date. The picks for the week are listed at the top of
+  the page, with buttons to copy the list (for Liza) or all the placeholder values. Choices are saved in the browser only.
+- **Tabs in the order of the week.** One Name Studies (Tuesday), One Place Studies (Wednesday), Projects (Thursday), Cemeteries (Friday).
+- **Planning week.** Planning runs on Thursday for the following week (the live social media posts page is updated on Friday for
+  the Saturday roundup), so the page's week rolls over on Thursday. A bar at the top shows the week's four dates and steps the
+  week forward or back; every tab follows it.
+- **Varying the One Place continent.** Each study shows its continent. The Trello due dates are the history, and when the week
+  has no theme the page suggests the next-up study on the continent that has gone longest without one (looking back and forward).
+  A card whose due date is the Wednesday is shown as already picked. Space links now come from the card description.
+- **Login and Refresh now.** A host code (one shared code, like the Prize Draw's) unlocks live data from the sheets and the Trello board through a
+  Google Apps Script backend (`apps-script/`). **Refresh now** reads them again and the page shows how old the data is. The code is kept in memory
+  only. With the backend, the data files do not need to be uploaded, so the public page holds no schedule.
+- **Write a pick back.** After unlocking, a write button on the chosen pick shows exactly what will change and writes it only when confirmed:
+  the surname into ONS Showcase, the Trello card's due date (9:00 AM Mountain) for the study, the project's Post Week on Project Showcase, and the
+  cemetery name and profiles on Cemetery Showcase. It stops when a row, card, or project is missing, when another project holds the Thursday,
+  or when another card already has the Wednesday (that one can be replaced after a second review).
+- **Pick one that is not in the list.** Every tab has a form for a study, surname, project, or cemetery that is not listed (for example a study
+  prepared on Trello after the last refresh). A listed or typed-in pick can then be written back the same way.
+- **Opens from a folder.** `npm run bundle` joins the modules into `js/app.bundle.js`, so `index.html` works by
+  double-clicking (browsers will not load ES modules from `file://`). A test keeps the bundle up to date.
+- Tests for date reading (yyyymmdd numbers, date serials, text dates, Abby's hand-typed weeks) and the 12-month filter.
