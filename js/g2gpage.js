@@ -7,6 +7,7 @@ import { addDays, formatDate, normalizeDate, planningMonday, todayISO } from './
 import { toHtml, toPlain, toElements } from './richtext.js';
 import { SHOWCASES, SOCIAL } from './g2gtemplates.js';
 import { applyPicks, g2gPost } from './g2g.js';
+import { lookupFacts } from './wtplus.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -21,15 +22,27 @@ const imageField = (def) => ({ key: 'image', label: 'WikiTree image file name', 
 const TAGS_FIELD = { key: 'tags', label: 'Extra tags (optional)', ph: 'new_zealand', help: 'Country or region. Separate tags with commas (New Zealand, North Island) or use underscores and spaces (new_zealand north_island).' };
 const ALT_FIELD = { key: 'imageAlt', label: 'Picture description (optional)', help: 'Read aloud for people who cannot see the picture. Empty uses a standard description.' };
 
+const LEADERS_FIELD = { key: 'leaders', label: 'Study leaders, WikiTree IDs (optional)', ph: 'Robinson-27225, Peasley-222', help: 'Separate IDs with commas or spaces. Each becomes a link, and the post says who leads the study.' };
+const EARLIEST_FIELD = (label) => ({ key: 'earliest', label, ph: '1612', help: 'Four digits. The Look up button fills this in; check it, since an old date can be an estimate.' });
+
 const FIELDS = {
   ons: [
     { key: 'name', label: 'Surname', required: true, ph: 'MacFarlane' },
+    { lookup: true },
     { key: 'profiles', label: 'Profiles on WikiTree (optional)', ph: '2287', help: 'The post says "almost" or "more than", rounded for you. Empty leaves the number out.' },
+    EARLIEST_FIELD('Earliest birth year for this surname (optional)'),
+    { key: 'countries', label: 'Common birthplaces (optional)', ph: 'Scotland, Canada, United States', help: 'Countries, separated by commas, most common first. The Look up button fills in the top three.' },
     { key: 'started', label: 'Study started on WikiTree (optional)', ph: 'Oct 2018' },
+    LEADERS_FIELD,
     ABOUT_FIELD, linkField('Name study page', 'Space:Surname_Name_Study'), imageField('Steve_s_Tools-50.png'), ALT_FIELD, TAGS_FIELD,
   ],
   ops: [
     { key: 'name', label: 'Place, as on its Space page', required: true, ph: 'Tataraimaka, Taranaki' },
+    { lookup: true },
+    { key: 'profiles', label: 'Profiles with a birth, death, or marriage there (optional)', ph: '1850', help: 'The post says "almost" or "more than", rounded for you. The Look up button fills this in.' },
+    EARLIEST_FIELD('Earliest birth year in this place (optional)'),
+    { key: 'started', label: 'Study started on WikiTree (optional)', ph: 'Mar 2021' },
+    LEADERS_FIELD,
     ABOUT_FIELD, linkField('Space page', 'Space:Place_One_Place_Study'), imageField('OPS_Images-4.png'), ALT_FIELD, TAGS_FIELD,
   ],
   projects: [
@@ -46,7 +59,7 @@ const FIELDS = {
 
 // A leader can open the page with the form already filled in (the Showcase Picker does this): ?kind=ons&name=MacFarlane&profiles=2287
 const params = new URLSearchParams(location.search);
-const KEYS = ['name', 'display', 'profiles', 'started', 'about', 'link', 'image', 'imageAlt', 'join', 'tags'];
+const KEYS = ['name', 'display', 'profiles', 'started', 'leaders', 'earliest', 'countries', 'about', 'link', 'image', 'imageAlt', 'join', 'tags'];
 
 function load() {
   let saved = {};
@@ -130,7 +143,16 @@ function renderTabs() {
   $('#Tabs').hidden = state.only;
 }
 
+function lookupHtml(kind) {
+  const what = kind === 'ons' ? 'surname' : 'place';
+  const st = lookups[kind] || {};
+  const name = (state.values[kind].name || '').trim();
+  return `<div class="mb-3 sp-lookup"><button type="button" class="btn btn-outline-primary btn-sm" data-lookup="1"${name && !st.busy ? '' : ' disabled'}>${st.busy ? 'Looking up…' : 'Look up facts on WikiTree+'}</button>
+    <div class="form-text" id="LookupNote" role="status">${escHtml(st.message || `Fills in facts about this ${what} from WikiTree+ (public profiles only, from its weekly copy of WikiTree). You check them before they go in the post.`)}</div></div>`;
+}
+
 function fieldHtml(kind, f) {
+  if (f.lookup) return lookupHtml(kind);
   const v = state.values[kind][f.key] || '';
   const id = `F-${kind}-${f.key}`;
   const control = f.area
@@ -157,6 +179,34 @@ function renderForm(kind) {
 
 const copyRow = (label, text, copy, extra = '') => `<div class="sp-copyrow"><div><div class="sp-copylabel">${escHtml(label)}${extra}</div><code class="sp-copytext">${escHtml(text) || '<span class="text-muted">(empty)</span>'}</code></div>
   <button type="button" class="btn btn-secondary btn-sm" data-copy="${copy}"${text ? '' : ' disabled'}>Copy</button></div>`;
+
+const lookups = {}; // per showcase: { busy, message } for the WikiTree+ look-up
+
+/** Fills the form from WikiTree+: earliest birth year, common countries (surname), profile count (place). The leader checks them. */
+async function runLookup(kind) {
+  const name = (state.values[kind].name || '').trim();
+  if (!name || (lookups[kind] || {}).busy) return;
+  lookups[kind] = { busy: true, message: 'Asking WikiTree+ (one search, this can take a few seconds)…' };
+  if (state.tab === kind) renderForm(kind);
+  const r = await lookupFacts(kind, name);
+  const v = state.values[kind];
+  let message;
+  if (!r.ok) message = r.error;
+  else if (r.found === 0) message = `WikiTree+ found no public profiles for "${name}". Check the spelling, or type the facts in by hand.`;
+  else {
+    if (kind === 'ops') v.profiles = String(r.found);
+    if (r.partial) message = `${r.found.toLocaleString('en-US')} profiles, too many to summarize here. Type the earliest year and countries in by hand if you know them.`;
+    else {
+      if (r.earliest) v.earliest = String(r.earliest);
+      if (kind === 'ons' && r.countries.length) v.countries = r.countries.join(', ');
+      const bits = [`${r.found.toLocaleString('en-US')} public profiles`, r.earliest ? `earliest birth year ${r.earliest}` : '', r.countries.length && kind === 'ons' ? `most births in ${r.countries.join(', ')}` : ''].filter(Boolean);
+      message = `Found ${bits.join(', ')}. Check them before posting.${kind === 'ons' ? ' (The profile count above was left as you had it.)' : ''}`;
+    }
+  }
+  lookups[kind] = { busy: false, message };
+  save();
+  if (state.tab === kind) renderAll();
+}
 
 let current = null; // the post last drawn, so the Copy buttons copy exactly what is on screen
 
@@ -207,6 +257,7 @@ function onInput(event) {
 }
 
 function onClick(event) {
+  if (event.target.closest('[data-lookup]')) { runLookup(state.tab); return; }
   const tab = event.target.closest('[data-tab]');
   if (tab) { state.tab = tab.dataset.tab; renderAll(); return; }
   if (event.target.closest('[data-clear]')) { state.values[state.tab] = { social: {}, pickKey: (state.picks[state.tab] || {}).key }; save(); renderAll(); return; }

@@ -40,9 +40,9 @@ test('countPhrase says almost, more than, or the exact small number', () => {
   assert.equal(countPhrase(0), '');
 });
 
-test('fillTemplate: optional blanks drop their line, required blanks show in brackets and are reported', () => {
-  const out = fillTemplate('One {{a}}\nTwo {{b?}}\nThree {{c}}', { a: 'x', b: '', c: undefined });
-  assert.equal(out.text, 'One x\nThree [C]');
+test('fillTemplate: an empty optional blank leaves out its own words (and its line if nothing else is on it); required blanks show in brackets and are reported', () => {
+  const out = fillTemplate('One {{a}}\nTwo {{b?}}\n{{b?}}\nThree {{c}}', { a: 'x', b: '', c: undefined });
+  assert.equal(out.text, 'One x\nTwo\nThree [C]');
   assert.deepEqual(out.missing, ['c']);
   assert.equal(fillTemplate('{{a?}} and {{a}}', { a: 'z' }).text, 'z and z');
 });

@@ -52,15 +52,18 @@ export function fillTemplate(template, slots) {
   const missing = [];
   const lines = [];
   for (const line of String(template).split('\n')) {
-    let drop = false;
+    let emptied = false;
     const out = line.replace(/\{\{(\w+)(\?)?\}\}/g, (_, name, optional) => {
       const value = slots[name];
       if (value != null && String(value).trim() !== '') return String(value);
-      if (optional) { drop = true; return ''; }
+      if (optional) { emptied = true; return ''; }
       if (!missing.includes(name)) missing.push(name);
       return `[${name.toUpperCase()}]`;
     });
-    if (!drop) lines.push(out);
+    // An empty optional blank leaves out its own words. If nothing else is on the line, the whole line goes.
+    if (emptied) {
+      if (out.trim()) lines.push(out.replace(/[ \t]+$/, ''));
+    } else lines.push(out);
   }
   return { text: lines.join('\n'), missing };
 }
@@ -80,6 +83,24 @@ function socialList(kind, links, notes) {
   if (fallback.length === parts.length) notes.push("No links to this week's social posts were given, so each platform links to the WikiTree account page. Paste the post links in the form to link the posts themselves.");
   else if (fallback.length) notes.push(`No link to this week's post on ${fallback.join(', ')}, so the post links to the WikiTree account page there.`);
   return parts.length < 3 ? parts.join(' and ') : `${parts.slice(0, -1).join(', ')}, and ${parts.at(-1)}`;
+}
+
+const THE = new Set(['United States', 'United Kingdom', 'Netherlands', 'Philippines', 'Bahamas', 'Gambia', 'Czech Republic']);
+
+/** "Canada, Scotland, and the United States": a list with the serial comma, and "the" where a country's name needs it. */
+export function listPhrase(items) {
+  const list = items.map((x) => (THE.has(x) ? `the ${x}` : x));
+  if (list.length < 3) return list.join(' and ');
+  return `${list.slice(0, -1).join(', ')}, and ${list.at(-1)}`;
+}
+
+/** "This study is led by [Robinson-27225](address)." Only WikiTree IDs (Surname-123) become links; anything else is reported. */
+function leaderLine(text, notes) {
+  const ids = clean(text).split(/[\s,]+/).filter(Boolean);
+  const good = ids.filter((id) => /^[^\s\-][^\s]*-\d+$/.test(id));
+  for (const id of ids.filter((x) => !good.includes(x))) notes.push(`"${id}" is not a WikiTree ID (such as Robinson-27225), so it was left out of the leaders line.`);
+  if (!good.length) return '';
+  return `This study is led by ${listPhrase(good.map((id) => `[${id}](${wikiUrl(id)})`))}.`;
 }
 
 const tagify = (s) => clean(s).toLowerCase().replace(/[^\p{L}\p{N}_ ]+/gu, '').replace(/ /g, '_');
@@ -105,9 +126,18 @@ export function g2gPost(kind, fields = {}) {
     page = pageFromUrl(link) || `Space:${underscored(name)}_Name_Study`;
     const genealogy = `${WIKI}/genealogy/${encodeURIComponent(underscored(name).toUpperCase())}`;
     const phrase = countPhrase(fields.profiles);
+    const earliest = clean(fields.earliest);
+    if (earliest && !/^\d{4}$/.test(earliest)) notes.push('The earliest birth year should be four digits, such as 1612, so it was left out.');
+    const places = clean(fields.countries).split(',').map(clean).filter(Boolean);
+    const facts = [
+      /^\d{4}$/.test(earliest) ? `The earliest ${name} birth on WikiTree is from ${earliest}.` : '',
+      places.length ? `Common birthplaces include ${listPhrase(places)}.` : '',
+    ].filter(Boolean).join(' ');
     Object.assign(slots, {
       surname: name,
       studyUrl: link || wikiUrl(page),
+      leaderLine: leaderLine(fields.leaders, notes),
+      factsSentence: facts,
       startedSentence: clean(fields.started) ? `This study was started on WikiTree in ${clean(fields.started)}.` : '',
       profilesSentence: phrase
         ? `There are currently ${phrase} [${name} profiles](${genealogy}) on WikiTree!`
@@ -116,7 +146,20 @@ export function g2gPost(kind, fields = {}) {
     if (!phrase) notes.push('No profile count was given, so the post says to browse the profiles without a number.');
   } else if (kind === 'ops') {
     page = pageFromUrl(link) || `Space:${underscored(name)}_One_Place_Study`;
-    Object.assign(slots, { place: name, studyUrl: link || wikiUrl(page) });
+    const phrase = countPhrase(fields.profiles);
+    const earliest = clean(fields.earliest);
+    if (earliest && !/^\d{4}$/.test(earliest)) notes.push('The earliest birth year should be four digits, such as 1830, so it was left out.');
+    const since = /^\d{4}$/.test(earliest) ? earliest : '';
+    let placeFacts = '';
+    if (phrase) placeFacts = `WikiTree has ${phrase} profiles with a birth, death, or marriage in ${name}${since ? `, with births going back to ${since}` : ''}.`;
+    else if (since) placeFacts = `Births on WikiTree in ${name} go back to ${since}.`;
+    Object.assign(slots, {
+      place: name,
+      studyUrl: link || wikiUrl(page),
+      leaderLine: leaderLine(fields.leaders, notes),
+      startedSentence: clean(fields.started) ? `This study was started on WikiTree in ${clean(fields.started)}.` : '',
+      placeFacts,
+    });
   } else if (kind === 'projects') {
     page = pageFromUrl(link) || `Project:${underscored(name)}`;
     const join = clean(fields.join);

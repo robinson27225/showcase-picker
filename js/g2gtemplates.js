@@ -2,7 +2,7 @@
 // the page (g2g.html) shows the result, and ~/code/docs/showcase-picker/g2g-templates.md is a readable copy of this file.
 //
 // Blanks: {{name}} must be filled (an empty one shows as [NAME] and is listed under "Check before posting").
-//         {{name?}} is optional: a line with an empty optional blank is left out.
+//         {{name?}} is optional: when empty it leaves out its own words, and the whole line if nothing else is on it.
 // Source: "## " headings, "![description](address)" pictures, [text](address) links, "* " bullets (see js/richtext.js).
 //
 // A title over 60 characters falls back to titleShort (no series hashtag) when the template has one.
@@ -11,7 +11,9 @@
 //   * The title is 60 characters or fewer where the name allows, with the series name last so it reads like the old posts.
 //   * The first sentence names the study, project, or cemetery and says WikiTree is free.
 //   * Headings say what the section is; links use descriptive words; the picture has a description (alt text).
-//   * No numbers or claims the leader did not give: the profile count, start date, and "about" line are optional blanks.
+//   * No numbers or claims the leader did not give: the profile count, start date, leaders, facts, and "about" line are optional blanks.
+//     The facts (earliest birth year, common birthplaces, profile count for a place) can be looked up on WikiTree+ by the page,
+//     and the leader checks them in editable boxes first.
 
 const WT = 'https://www.wikitree.com';
 
@@ -46,8 +48,11 @@ export const SHOWCASES = {
     body: `## {{surname}} One Name Study Showcase
 ![{{imageAlt}}]({{imageUrl}})
 The [{{surname}} Name Study]({{studyUrl}}) is this week's [One Name Study]({{projectUrl}}) showcase on WikiTree, the free family tree where genealogists collaborate. {{startedSentence?}}
+{{leaderLine?}}
 {{aboutLine?}}
-{{profilesSentence}} Are you researching {{surname}} family history? Visit the [study page]({{studyUrl}}) to see how you can help.
+{{profilesSentence}}
+{{factsSentence?}}
+Are you researching {{surname}} family history? Visit the [study page]({{studyUrl}}) to see how you can help.
 ## Join the conversation
 Share about your own One Name Study with [#OneNameTuesday](https://twitter.com/hashtag/OneNameTuesday) on {{socialList}}.
 ## Start a One Name Study
@@ -67,8 +72,10 @@ Would you like to start a [One Name Study]({{projectUrl}})? Answer the [project 
     alt: 'Graphic for the {{place}} One Place Study showcase',
     body: `## {{place}} One Place Study Showcase
 ![{{imageAlt}}]({{imageUrl}})
-The [{{place}} One Place Study]({{studyUrl}}) is this week's [One Place Studies]({{projectUrl}}) showcase on WikiTree, the free family tree where genealogists collaborate.
+The [{{place}} One Place Study]({{studyUrl}}) is this week's [One Place Studies]({{projectUrl}}) showcase on WikiTree, the free family tree where genealogists collaborate. {{startedSentence?}}
+{{leaderLine?}}
 {{aboutLine?}}
+{{placeFacts?}}
 Explore the lives and stories of the people of {{place}} through collaborative genealogy research. Visit the [study page]({{studyUrl}}) to see how you can help.
 ## Join the conversation
 Share about your own place with [#OnePlaceWednesday](https://twitter.com/hashtag/OnePlaceWednesday) on {{socialList}}.

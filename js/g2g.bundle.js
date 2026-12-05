@@ -7,7 +7,7 @@
 // Placeholder names come from the templates in the Social Scheduler (src/templates.ts) and, for the Cemetery
 // Showcase, from the "Fill from sheet" plan (CEMETERY, N, CATEGORY URL). If a template is renamed there, rename it here.
 
-const VERSION = '0.3.2';
+const VERSION = '0.4.0';
 const RELEASED = '2026-12-05';
 
 // The web address of the deployed Apps Script backend (ends in /exec). Leave it empty to switch live refresh and saving picks off: the page then
@@ -424,7 +424,7 @@ function toElements(source, doc = document) {
 // the page (g2g.html) shows the result, and ~/code/docs/showcase-picker/g2g-templates.md is a readable copy of this file.
 //
 // Blanks: {{name}} must be filled (an empty one shows as [NAME] and is listed under "Check before posting").
-//         {{name?}} is optional: a line with an empty optional blank is left out.
+//         {{name?}} is optional: when empty it leaves out its own words, and the whole line if nothing else is on it.
 // Source: "## " headings, "![description](address)" pictures, [text](address) links, "* " bullets (see js/richtext.js).
 //
 // A title over 60 characters falls back to titleShort (no series hashtag) when the template has one.
@@ -433,7 +433,9 @@ function toElements(source, doc = document) {
 //   * The title is 60 characters or fewer where the name allows, with the series name last so it reads like the old posts.
 //   * The first sentence names the study, project, or cemetery and says WikiTree is free.
 //   * Headings say what the section is; links use descriptive words; the picture has a description (alt text).
-//   * No numbers or claims the leader did not give: the profile count, start date, and "about" line are optional blanks.
+//   * No numbers or claims the leader did not give: the profile count, start date, leaders, facts, and "about" line are optional blanks.
+//     The facts (earliest birth year, common birthplaces, profile count for a place) can be looked up on WikiTree+ by the page,
+//     and the leader checks them in editable boxes first.
 
 const WT = 'https://www.wikitree.com';
 
@@ -468,8 +470,11 @@ const SHOWCASES = {
     body: `## {{surname}} One Name Study Showcase
 ![{{imageAlt}}]({{imageUrl}})
 The [{{surname}} Name Study]({{studyUrl}}) is this week's [One Name Study]({{projectUrl}}) showcase on WikiTree, the free family tree where genealogists collaborate. {{startedSentence?}}
+{{leaderLine?}}
 {{aboutLine?}}
-{{profilesSentence}} Are you researching {{surname}} family history? Visit the [study page]({{studyUrl}}) to see how you can help.
+{{profilesSentence}}
+{{factsSentence?}}
+Are you researching {{surname}} family history? Visit the [study page]({{studyUrl}}) to see how you can help.
 ## Join the conversation
 Share about your own One Name Study with [#OneNameTuesday](https://twitter.com/hashtag/OneNameTuesday) on {{socialList}}.
 ## Start a One Name Study
@@ -489,8 +494,10 @@ Would you like to start a [One Name Study]({{projectUrl}})? Answer the [project 
     alt: 'Graphic for the {{place}} One Place Study showcase',
     body: `## {{place}} One Place Study Showcase
 ![{{imageAlt}}]({{imageUrl}})
-The [{{place}} One Place Study]({{studyUrl}}) is this week's [One Place Studies]({{projectUrl}}) showcase on WikiTree, the free family tree where genealogists collaborate.
+The [{{place}} One Place Study]({{studyUrl}}) is this week's [One Place Studies]({{projectUrl}}) showcase on WikiTree, the free family tree where genealogists collaborate. {{startedSentence?}}
+{{leaderLine?}}
 {{aboutLine?}}
+{{placeFacts?}}
 Explore the lives and stories of the people of {{place}} through collaborative genealogy research. Visit the [study page]({{studyUrl}}) to see how you can help.
 ## Join the conversation
 Share about your own place with [#OnePlaceWednesday](https://twitter.com/hashtag/OnePlaceWednesday) on {{socialList}}.
@@ -595,15 +602,18 @@ function fillTemplate(template, slots) {
   const missing = [];
   const lines = [];
   for (const line of String(template).split('\n')) {
-    let drop = false;
+    let emptied = false;
     const out = line.replace(/\{\{(\w+)(\?)?\}\}/g, (_, name, optional) => {
       const value = slots[name];
       if (value != null && String(value).trim() !== '') return String(value);
-      if (optional) { drop = true; return ''; }
+      if (optional) { emptied = true; return ''; }
       if (!missing.includes(name)) missing.push(name);
       return `[${name.toUpperCase()}]`;
     });
-    if (!drop) lines.push(out);
+    // An empty optional blank leaves out its own words. If nothing else is on the line, the whole line goes.
+    if (emptied) {
+      if (out.trim()) lines.push(out.replace(/[ \t]+$/, ''));
+    } else lines.push(out);
   }
   return { text: lines.join('\n'), missing };
 }
@@ -623,6 +633,24 @@ function socialList(kind, links, notes) {
   if (fallback.length === parts.length) notes.push("No links to this week's social posts were given, so each platform links to the WikiTree account page. Paste the post links in the form to link the posts themselves.");
   else if (fallback.length) notes.push(`No link to this week's post on ${fallback.join(', ')}, so the post links to the WikiTree account page there.`);
   return parts.length < 3 ? parts.join(' and ') : `${parts.slice(0, -1).join(', ')}, and ${parts.at(-1)}`;
+}
+
+const THE = new Set(['United States', 'United Kingdom', 'Netherlands', 'Philippines', 'Bahamas', 'Gambia', 'Czech Republic']);
+
+/** "Canada, Scotland, and the United States": a list with the serial comma, and "the" where a country's name needs it. */
+function listPhrase(items) {
+  const list = items.map((x) => (THE.has(x) ? `the ${x}` : x));
+  if (list.length < 3) return list.join(' and ');
+  return `${list.slice(0, -1).join(', ')}, and ${list.at(-1)}`;
+}
+
+/** "This study is led by [Robinson-27225](address)." Only WikiTree IDs (Surname-123) become links; anything else is reported. */
+function leaderLine(text, notes) {
+  const ids = clean(text).split(/[\s,]+/).filter(Boolean);
+  const good = ids.filter((id) => /^[^\s\-][^\s]*-\d+$/.test(id));
+  for (const id of ids.filter((x) => !good.includes(x))) notes.push(`"${id}" is not a WikiTree ID (such as Robinson-27225), so it was left out of the leaders line.`);
+  if (!good.length) return '';
+  return `This study is led by ${listPhrase(good.map((id) => `[${id}](${wikiUrl(id)})`))}.`;
 }
 
 const tagify = (s) => clean(s).toLowerCase().replace(/[^\p{L}\p{N}_ ]+/gu, '').replace(/ /g, '_');
@@ -648,9 +676,18 @@ function g2gPost(kind, fields = {}) {
     page = pageFromUrl(link) || `Space:${underscored(name)}_Name_Study`;
     const genealogy = `${WIKI}/genealogy/${encodeURIComponent(underscored(name).toUpperCase())}`;
     const phrase = countPhrase(fields.profiles);
+    const earliest = clean(fields.earliest);
+    if (earliest && !/^\d{4}$/.test(earliest)) notes.push('The earliest birth year should be four digits, such as 1612, so it was left out.');
+    const places = clean(fields.countries).split(',').map(clean).filter(Boolean);
+    const facts = [
+      /^\d{4}$/.test(earliest) ? `The earliest ${name} birth on WikiTree is from ${earliest}.` : '',
+      places.length ? `Common birthplaces include ${listPhrase(places)}.` : '',
+    ].filter(Boolean).join(' ');
     Object.assign(slots, {
       surname: name,
       studyUrl: link || wikiUrl(page),
+      leaderLine: leaderLine(fields.leaders, notes),
+      factsSentence: facts,
       startedSentence: clean(fields.started) ? `This study was started on WikiTree in ${clean(fields.started)}.` : '',
       profilesSentence: phrase
         ? `There are currently ${phrase} [${name} profiles](${genealogy}) on WikiTree!`
@@ -659,7 +696,20 @@ function g2gPost(kind, fields = {}) {
     if (!phrase) notes.push('No profile count was given, so the post says to browse the profiles without a number.');
   } else if (kind === 'ops') {
     page = pageFromUrl(link) || `Space:${underscored(name)}_One_Place_Study`;
-    Object.assign(slots, { place: name, studyUrl: link || wikiUrl(page) });
+    const phrase = countPhrase(fields.profiles);
+    const earliest = clean(fields.earliest);
+    if (earliest && !/^\d{4}$/.test(earliest)) notes.push('The earliest birth year should be four digits, such as 1830, so it was left out.');
+    const since = /^\d{4}$/.test(earliest) ? earliest : '';
+    let placeFacts = '';
+    if (phrase) placeFacts = `WikiTree has ${phrase} profiles with a birth, death, or marriage in ${name}${since ? `, with births going back to ${since}` : ''}.`;
+    else if (since) placeFacts = `Births on WikiTree in ${name} go back to ${since}.`;
+    Object.assign(slots, {
+      place: name,
+      studyUrl: link || wikiUrl(page),
+      leaderLine: leaderLine(fields.leaders, notes),
+      startedSentence: clean(fields.started) ? `This study was started on WikiTree in ${clean(fields.started)}.` : '',
+      placeFacts,
+    });
   } else if (kind === 'projects') {
     page = pageFromUrl(link) || `Project:${underscored(name)}`;
     const join = clean(fields.join);
@@ -754,6 +804,116 @@ function applyPicks(saved, chosen, dates) {
   return { values, picks };
 }
 
+// ---- js/wtplus.js
+// Looks up facts for a One Name Study or a One Place Study on WikiTree+ (https://plus.wikitree.com, by Ales Trtnik): how many public
+// profiles, the earliest birth year, and the common birthplaces. It reads only public profiles from the weekly WikiTree data dump,
+// aggregates them, and keeps nothing: no name, date, or profile is shown or stored, only the three summary facts.
+// The leader sees the numbers in editable boxes before they go into the post. One search per request, one after another.
+
+const PLUS = 'https://plus.wikitree.com/function/WTWebProfileSearch/ShowcasePicker';
+const MAX_ROWS = 5000; // the most a CSV answer holds; a bigger group is counted but not summarized
+
+/** The WikiTree+ query for a showcase: a surname at birth, or a place (any birth, death, or marriage location). */
+function plusQuery(kind, name) {
+  const words = String(name || '').replace(/["]/g, '').replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!words) return '';
+  return kind === 'ons' ? `LastNameAtBirth="${words}"` : `Location="${words}"`;
+}
+
+/** WikiTree+ CSV: ";" between values, quoted values may hold line breaks. Returns rows of text. */
+function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let cur = '';
+  let quoted = false;
+  const src = String(text || '');
+  for (let i = 0; i < src.length; i += 1) {
+    const c = src[i];
+    if (quoted) {
+      if (c === '"') {
+        if (src[i + 1] === '"') { cur += '"'; i += 1; } else quoted = false;
+      } else cur += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ';') { row.push(cur); cur = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && src[i + 1] === '\n') i += 1;
+      row.push(cur);
+      rows.push(row);
+      row = [];
+      cur = '';
+    } else cur += c;
+  }
+  if (cur || row.length) { row.push(cur); rows.push(row); }
+  return rows;
+}
+
+const COUNTRY_NAMES = { usa: 'United States', 'u.s.a.': 'United States', us: 'United States', 'u.s.': 'United States', 'united states of america': 'United States', uk: 'United Kingdom', 'u.k.': 'United Kingdom' };
+
+/** The country is the last part of a birth location ("Kilbarchan, Renfrewshire, Scotland" -> Scotland). */
+function countryOf(location) {
+  const last = String(location || '').split(',').pop().trim();
+  if (!last) return '';
+  return COUNTRY_NAMES[last.toLowerCase()] || last;
+}
+
+/**
+ * Summary of a WikiTree+ web-csv answer: how many rows, the earliest and latest birth year, and the most common birth countries.
+ * Only totals come out. Nothing about any one person is returned.
+ */
+function summarizeProfiles(csvText, topCountries = 3) {
+  const rows = parseCsv(csvText);
+  const header = rows[0] || [];
+  const dateAt = header.indexOf('Birth Date Txt');
+  const placeAt = header.indexOf('Birth Location');
+  if (dateAt < 0 || placeAt < 0) return { ok: false, error: 'WikiTree+ sent a table this page does not recognize.' };
+  const years = [];
+  const countries = new Map();
+  let count = 0;
+  for (const row of rows.slice(1)) {
+    if (row.length < 2) continue;
+    count += 1;
+    const year = String(row[dateAt] || '').match(/\b(1[0-9]{3}|20[0-9]{2})\b/);
+    if (year) years.push(Number(year[1]));
+    const country = countryOf(row[placeAt]);
+    if (country) countries.set(country, (countries.get(country) || 0) + 1);
+  }
+  // "United Kingdom" overlaps England, Scotland, Wales, and Northern Ireland: when any of those is there, name the nations, not both.
+  if (['England', 'Scotland', 'Wales', 'Northern Ireland'].some((n) => countries.has(n))) countries.delete('United Kingdom');
+  const top = [...countries.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, topCountries).map(([name]) => name);
+  return { ok: true, count, earliest: years.length ? Math.min(...years) : null, latest: years.length ? Math.max(...years) : null, countries: top, withBirthYear: years.length };
+}
+
+/**
+ * Asks WikiTree+ about a surname (kind "ons") or a place (kind "ops"). Always resolves to
+ * { ok, found, earliest, countries, partial, error }. A blocked or failed request becomes a plain message, never an exception.
+ */
+async function lookupFacts(kind, name, fetchFn = (...args) => fetch(...args)) {
+  const query = plusQuery(kind, name);
+  if (!query) return { ok: false, error: 'Type the name first.' };
+  const failed = { ok: false, error: 'WikiTree+ did not answer. Type the facts in by hand, or try again in a minute.' };
+  let found;
+  try {
+    const res = await fetchFn(`${PLUS}.json?Query=${encodeURIComponent(query)}&PageSize=1&MaxProfiles=-1`);
+    if (!res.ok) return failed;
+    const json = await res.json();
+    found = Number(json && json.response && json.response.found);
+    if (!Number.isFinite(found)) return failed;
+  } catch {
+    return failed;
+  }
+  if (found === 0) return { ok: true, found: 0, earliest: null, countries: [], partial: false };
+  if (found > MAX_ROWS) return { ok: true, found, earliest: null, countries: [], partial: true };
+  try {
+    const res = await fetchFn(`${PLUS}.csv?Query=${encodeURIComponent(query)}&exportname=web-csv&MaxProfiles=${MAX_ROWS}`);
+    if (!res.ok) return failed;
+    const summary = summarizeProfiles(await res.text());
+    if (!summary.ok) return { ok: false, error: summary.error };
+    return { ok: true, found, earliest: summary.earliest, countries: summary.countries, partial: false };
+  } catch {
+    return failed;
+  }
+}
+
 // ---- js/g2gpage.js
 // The G2G post page: a short form for each showcase, the finished post shown as it will look, and a Copy button for each part
 // of the G2G "Ask a Question" form. It only makes text to copy. It never posts to G2G and never reads anything from WikiTree.
@@ -773,15 +933,27 @@ const imageField = (def) => ({ key: 'image', label: 'WikiTree image file name', 
 const TAGS_FIELD = { key: 'tags', label: 'Extra tags (optional)', ph: 'new_zealand', help: 'Country or region. Separate tags with commas (New Zealand, North Island) or use underscores and spaces (new_zealand north_island).' };
 const ALT_FIELD = { key: 'imageAlt', label: 'Picture description (optional)', help: 'Read aloud for people who cannot see the picture. Empty uses a standard description.' };
 
+const LEADERS_FIELD = { key: 'leaders', label: 'Study leaders, WikiTree IDs (optional)', ph: 'Robinson-27225, Peasley-222', help: 'Separate IDs with commas or spaces. Each becomes a link, and the post says who leads the study.' };
+const EARLIEST_FIELD = (label) => ({ key: 'earliest', label, ph: '1612', help: 'Four digits. The Look up button fills this in; check it, since an old date can be an estimate.' });
+
 const FIELDS = {
   ons: [
     { key: 'name', label: 'Surname', required: true, ph: 'MacFarlane' },
+    { lookup: true },
     { key: 'profiles', label: 'Profiles on WikiTree (optional)', ph: '2287', help: 'The post says "almost" or "more than", rounded for you. Empty leaves the number out.' },
+    EARLIEST_FIELD('Earliest birth year for this surname (optional)'),
+    { key: 'countries', label: 'Common birthplaces (optional)', ph: 'Scotland, Canada, United States', help: 'Countries, separated by commas, most common first. The Look up button fills in the top three.' },
     { key: 'started', label: 'Study started on WikiTree (optional)', ph: 'Oct 2018' },
+    LEADERS_FIELD,
     ABOUT_FIELD, linkField('Name study page', 'Space:Surname_Name_Study'), imageField('Steve_s_Tools-50.png'), ALT_FIELD, TAGS_FIELD,
   ],
   ops: [
     { key: 'name', label: 'Place, as on its Space page', required: true, ph: 'Tataraimaka, Taranaki' },
+    { lookup: true },
+    { key: 'profiles', label: 'Profiles with a birth, death, or marriage there (optional)', ph: '1850', help: 'The post says "almost" or "more than", rounded for you. The Look up button fills this in.' },
+    EARLIEST_FIELD('Earliest birth year in this place (optional)'),
+    { key: 'started', label: 'Study started on WikiTree (optional)', ph: 'Mar 2021' },
+    LEADERS_FIELD,
     ABOUT_FIELD, linkField('Space page', 'Space:Place_One_Place_Study'), imageField('OPS_Images-4.png'), ALT_FIELD, TAGS_FIELD,
   ],
   projects: [
@@ -798,7 +970,7 @@ const FIELDS = {
 
 // A leader can open the page with the form already filled in (the Showcase Picker does this): ?kind=ons&name=MacFarlane&profiles=2287
 const params = new URLSearchParams(location.search);
-const KEYS = ['name', 'display', 'profiles', 'started', 'about', 'link', 'image', 'imageAlt', 'join', 'tags'];
+const KEYS = ['name', 'display', 'profiles', 'started', 'leaders', 'earliest', 'countries', 'about', 'link', 'image', 'imageAlt', 'join', 'tags'];
 
 function load() {
   let saved = {};
@@ -882,7 +1054,16 @@ function renderTabs() {
   $('#Tabs').hidden = state.only;
 }
 
+function lookupHtml(kind) {
+  const what = kind === 'ons' ? 'surname' : 'place';
+  const st = lookups[kind] || {};
+  const name = (state.values[kind].name || '').trim();
+  return `<div class="mb-3 sp-lookup"><button type="button" class="btn btn-outline-primary btn-sm" data-lookup="1"${name && !st.busy ? '' : ' disabled'}>${st.busy ? 'Looking up…' : 'Look up facts on WikiTree+'}</button>
+    <div class="form-text" id="LookupNote" role="status">${escHtml(st.message || `Fills in facts about this ${what} from WikiTree+ (public profiles only, from its weekly copy of WikiTree). You check them before they go in the post.`)}</div></div>`;
+}
+
 function fieldHtml(kind, f) {
+  if (f.lookup) return lookupHtml(kind);
   const v = state.values[kind][f.key] || '';
   const id = `F-${kind}-${f.key}`;
   const control = f.area
@@ -909,6 +1090,34 @@ function renderForm(kind) {
 
 const copyRow = (label, text, copy, extra = '') => `<div class="sp-copyrow"><div><div class="sp-copylabel">${escHtml(label)}${extra}</div><code class="sp-copytext">${escHtml(text) || '<span class="text-muted">(empty)</span>'}</code></div>
   <button type="button" class="btn btn-secondary btn-sm" data-copy="${copy}"${text ? '' : ' disabled'}>Copy</button></div>`;
+
+const lookups = {}; // per showcase: { busy, message } for the WikiTree+ look-up
+
+/** Fills the form from WikiTree+: earliest birth year, common countries (surname), profile count (place). The leader checks them. */
+async function runLookup(kind) {
+  const name = (state.values[kind].name || '').trim();
+  if (!name || (lookups[kind] || {}).busy) return;
+  lookups[kind] = { busy: true, message: 'Asking WikiTree+ (one search, this can take a few seconds)…' };
+  if (state.tab === kind) renderForm(kind);
+  const r = await lookupFacts(kind, name);
+  const v = state.values[kind];
+  let message;
+  if (!r.ok) message = r.error;
+  else if (r.found === 0) message = `WikiTree+ found no public profiles for "${name}". Check the spelling, or type the facts in by hand.`;
+  else {
+    if (kind === 'ops') v.profiles = String(r.found);
+    if (r.partial) message = `${r.found.toLocaleString('en-US')} profiles, too many to summarize here. Type the earliest year and countries in by hand if you know them.`;
+    else {
+      if (r.earliest) v.earliest = String(r.earliest);
+      if (kind === 'ons' && r.countries.length) v.countries = r.countries.join(', ');
+      const bits = [`${r.found.toLocaleString('en-US')} public profiles`, r.earliest ? `earliest birth year ${r.earliest}` : '', r.countries.length && kind === 'ons' ? `most births in ${r.countries.join(', ')}` : ''].filter(Boolean);
+      message = `Found ${bits.join(', ')}. Check them before posting.${kind === 'ons' ? ' (The profile count above was left as you had it.)' : ''}`;
+    }
+  }
+  lookups[kind] = { busy: false, message };
+  save();
+  if (state.tab === kind) renderAll();
+}
 
 let current = null; // the post last drawn, so the Copy buttons copy exactly what is on screen
 
@@ -959,6 +1168,7 @@ function onInput(event) {
 }
 
 function onClick(event) {
+  if (event.target.closest('[data-lookup]')) { runLookup(state.tab); return; }
   const tab = event.target.closest('[data-tab]');
   if (tab) { state.tab = tab.dataset.tab; renderAll(); return; }
   if (event.target.closest('[data-clear]')) { state.values[state.tab] = { social: {}, pickKey: (state.picks[state.tab] || {}).key }; save(); renderAll(); return; }

@@ -4,6 +4,19 @@ Versions are `0.x` while the page is being tried out. The current version is sho
 `VERSION` and `RELEASED` in `js/config.js`, `version` in `package.json`, and add an entry here (a test checks they agree).
 Documentation-only changes (README) don't get a new version.
 
+## 0.4.0 (2026-12-05)
+- **Better One Name Study and One Place Study G2G posts.** Each post can now say who leads the study (WikiTree IDs, linked), when it started, and
+  a facts line: for a surname, the earliest birth year and the most common birth countries; for a place, how many profiles have a birth, death,
+  or marriage there and how far back the births go.
+- **"Look up facts on WikiTree+" button** on those two forms. It makes one search on WikiTree+ (public profiles, its weekly copy of WikiTree),
+  keeps only the totals (nothing about any person), and fills editable boxes. The leader checks them before copying. If WikiTree+ is busy or
+  blocks the request, the page says so and the boxes can be typed by hand. A surname's profile count from the sheet is never overwritten.
+- Facts are only added when filled in. A leader ID that is not a WikiTree ID, or a year that is not four digits, is left out and listed under
+  "Check before posting".
+- **Fix:** an empty optional blank no longer removes the whole line it sits on. Before, a One Name Study post with no start date lost its
+  first sentence, and a project post with no join link lost its "Would you like to help?" line.
+- Files to upload: `js/g2g.bundle.js` (the new features) and `js/app.bundle.js` (only so the picker footer shows 0.4.0). The Apps Script does not need to be redeployed; its copy only carries the version number.
+
 ## 0.3.2 (2026-12-05)
 - The login is called just "Code", not "Host code" (the leaders who use the page are not hosts). Only the words changed; the Script Property is still named `HOST_CODE`.
 - The G2G page footer no longer mentions the Challenge Kit.
