@@ -7,7 +7,7 @@
 // Placeholder names come from the templates in the Social Scheduler (src/templates.ts) and, for the Cemetery
 // Showcase, from the "Fill from sheet" plan (CEMETERY, N, CATEGORY URL). If a template is renamed there, rename it here.
 
-const VERSION = '0.4.0';
+const VERSION = '0.4.1';
 const RELEASED = '2026-12-05';
 
 // The web address of the deployed Apps Script backend (ends in /exec). Leave it empty to switch live refresh and saving picks off: the page then
@@ -1068,7 +1068,7 @@ function fieldHtml(kind, f) {
   const id = `F-${kind}-${f.key}`;
   const control = f.area
     ? `<textarea class="form-control" id="${id}" rows="3" data-f="${f.key}">${escHtml(v)}</textarea>`
-    : `<input class="form-control" id="${id}" type="text" autocomplete="off" data-f="${f.key}" value="${escHtml(v)}" placeholder="${escHtml(f.ph || '')}">`;
+    : `<input class="form-control" id="${id}" type="text" autocomplete="off" data-f="${f.key}" value="${escHtml(v)}" placeholder="${f.ph ? escHtml(`e.g. ${f.ph}`) : ''}">`;
   return `<div class="mb-3"><label class="form-label" for="${id}">${escHtml(f.label)}${f.required ? ' <span class="text-danger">*</span>' : ''}</label>${control}${f.help ? `<div class="form-text">${escHtml(f.help)}</div>` : ''}</div>`;
 }
 
@@ -1105,13 +1105,15 @@ async function runLookup(kind) {
   if (!r.ok) message = r.error;
   else if (r.found === 0) message = `WikiTree+ found no public profiles for "${name}". Check the spelling, or type the facts in by hand.`;
   else {
-    if (kind === 'ops') v.profiles = String(r.found);
+    // A place's count always comes from here. A surname's count is filled only when the box is empty, never over the picker's number.
+    const filledCount = kind === 'ops' || !String(v.profiles || '').trim();
+    if (filledCount) v.profiles = String(r.found);
     if (r.partial) message = `${r.found.toLocaleString('en-US')} profiles, too many to summarize here. Type the earliest year and countries in by hand if you know them.`;
     else {
       if (r.earliest) v.earliest = String(r.earliest);
       if (kind === 'ons' && r.countries.length) v.countries = r.countries.join(', ');
       const bits = [`${r.found.toLocaleString('en-US')} public profiles`, r.earliest ? `earliest birth year ${r.earliest}` : '', r.countries.length && kind === 'ons' ? `most births in ${r.countries.join(', ')}` : ''].filter(Boolean);
-      message = `Found ${bits.join(', ')}. Check them before posting.${kind === 'ons' ? ' (The profile count above was left as you had it.)' : ''}`;
+      message = `Found ${bits.join(', ')}. Check them before posting.${kind === 'ons' ? (filledCount ? ' The profile count was empty, so it was filled in from WikiTree+ (surname at birth).' : ' The profile count above was kept as it was.') : ''}`;
     }
   }
   lookups[kind] = { busy: false, message };

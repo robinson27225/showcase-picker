@@ -4,6 +4,11 @@ Versions are `0.x` while the page is being tried out. The current version is sho
 `VERSION` and `RELEASED` in `js/config.js`, `version` in `package.json`, and add an entry here (a test checks they agree).
 Documentation-only changes (README) don't get a new version.
 
+## 0.4.1 (2026-12-05)
+- The "Look up facts on WikiTree+" button on a One Name Study form now fills the profile count when that box is empty (for example when the
+  picker's count did not come through). A count already in the box, from the picker or typed by hand, is still never replaced.
+- Grey example text in the form boxes now starts with "e.g.", so it is not mistaken for a filled-in value (the "2287" example looked like a real count).
+
 ## 0.4.0 (2026-12-05)
 - **Better One Name Study and One Place Study G2G posts.** Each post can now say who leads the study (WikiTree IDs, linked), when it started, and
   a facts line: for a surname, the earliest birth year and the most common birth countries; for a place, how many profiles have a birth, death,
