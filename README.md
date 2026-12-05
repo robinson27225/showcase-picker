@@ -16,6 +16,13 @@ is not in a list can be typed in under **Pick one that is not in the list**. Cho
 sheet or Trello (see "Login, Refresh now, and writing picks"). Press **Copy values** to copy the placeholder values. The page copies the exact placeholder values the Social Scheduler template asks for, one
 labeled line each (for example `CEMETERY`, `N`, and `CATEGORY URL`). **The page never writes post text**, only the values.
 
+**Copy wiki row** (v0.2.0) copies one table row for `Space:Social_Media_Posts`, so Liza can paste each pick into the new week's section on
+Fridays. The row has the day, the subject cell (the tag link, the linked name, and the image), and the standard empty link cells, which
+the Social Scheduler's finished rows replace later. It is table markup for the page, **not post text**. The button is on every tab, in the
+pick box, and in the picks list at the top (**Copy the week's wiki rows**, Tuesday to Friday). A Projects pick with no image file name
+copies with the placeholder image `FIFW-x.png` and a warning. The cells, tag names, image names, and widths are in `js/config.js`
+(`WIKI_ROW_CELLS` and `WIKI_ROW`); the Cemeteries tag name, image width, and (lack of) row color were confirmed by Azure.
+
 Plain static files: HTML, CSS, and JavaScript, styled with the WikiTree Developers Style Guide. No server and no build step for
 the page itself, and **no keys or passwords in the page or in this folder**. The live data and the write-back come from a small Google
 Apps Script in your own Google account (`apps-script/`), which holds the host code and the Trello key and token in its private settings.

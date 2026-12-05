@@ -1,9 +1,9 @@
 // The rules that depend on a date: what was featured when, theme matches, the "not used in 12 months" filter, ranking,
 // and the placeholder blocks. Pure functions, so they are tested without a browser (tests/model.test.js).
 
-import { addMonths, diffDays, inRange } from './dates.js';
-import { nameKey } from './build.js';
-import { CEMETERY_RULES, PLACEHOLDERS, ROTATION, ROTATION_START, VARIETY_WEEKS } from './config.js';
+import { addMonths, diffDays, formatDate, inRange } from './dates.js';
+import { nameKey, spaced, underscored } from './build.js';
+import { CEMETERY_RULES, PLACEHOLDERS, ROTATION, ROTATION_START, VARIETY_WEEKS, WIKI_ROW, WIKI_ROW_CELLS } from './config.js';
 import { CONTINENTS } from './regions.js';
 
 const PRECISION_ORDER = { week: 0, day: 1, month: 2 };
@@ -231,3 +231,76 @@ export function placeholderBlock(kind, item) {
 
 /** The placeholder names the Social Scheduler template for this showcase asks for. */
 export const placeholderNames = (kind) => PLACEHOLDERS[kind] || [];
+
+// ------------------------------------------------------------------------------------------------------------ wiki rows
+// One row of the table on Space:Social_Media_Posts, with only the subject cell filled in. This is table markup, not post text.
+
+const decode = (text) => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
+
+/** "https://www.wikitree.com/wiki/Space:Perth%2C_Ontario_One_Place_Study" to "Perth, Ontario One Place Study" (no "Space:", spaces for underscores), or "" for any other address. */
+export function spacePageFromLink(url) {
+  const m = /\/wiki\/Space:([^?#]+)/i.exec(String(url || ''));
+  return m ? decode(m[1]).replace(/_/g, ' ').replace(/\s+/g, ' ').trim() : '';
+}
+
+/** "https://www.wikitree.com/wiki/Help:Bloggers" to "Help:Bloggers". Underscores stay, since a page name may use them. */
+export function wikiPageFromUrl(url) {
+  const m = /\/wiki\/([^?#]+)/i.exec(String(url || ''));
+  return m ? decode(m[1]).trim() : '';
+}
+
+// A name with one of these in it would break the link or the table cell.
+const WIKI_BREAKERS = /[|[\]{}<>]/;
+
+/**
+ * The wiki table row for one pick: { text, warnings }. `item` has the shape of the rows of that tab (the same one
+ * placeholderBlock reads) and `iso` is the showcase date, whose weekday gives the Day cell.
+ */
+export function wikiRow(kind, item, iso) {
+  const spec = WIKI_ROW[kind];
+  const warnings = [];
+  if (!spec) return { text: '', warnings: [`There is no wiki row for "${kind}".`] };
+  const day = formatDate(iso).slice(0, 3);
+  if (!day) warnings.push('The showcase date is missing, so the Day cell is empty.');
+  let name;
+  let link;
+  let image = spec.image;
+  if (kind === 'ons') {
+    name = spaced(item.surname);
+    link = `Space:${underscored(name)}_Name_Study`;
+  } else if (kind === 'ops') {
+    const page = spacePageFromLink(item.link);
+    link = `Space:${page || `${spaced(item.name)} One Place Study`}`;
+    name = page ? page.replace(/\s+One Place Study$/i, '') : spaced(item.name);
+  } else if (kind === 'projects') {
+    name = item.display || spaced(item.name);
+    link = wikiPageFromUrl(item.url) || `Project:${underscored(item.name)}`;
+    if (item.image && item.image.kind === 'file') image = item.image.value;
+    else {
+      image = spec.missingImage;
+      const odd = item.image && item.image.kind === 'odd' ? ` (the Image cell holds "${item.image.value}")` : '';
+      warnings.push(`${name}: no image file name on the Project Showcase tab${odd}, so the row has the placeholder image ${spec.missingImage}.`);
+    }
+  } else {
+    name = String(item.name || '').trim();
+    link = `:Category:${underscored(name)}`;
+  }
+  if (!name) warnings.push('The name is empty.');
+  if (WIKI_BREAKERS.test(`${name}${link}`)) warnings.push(`${name}: the name has a character that can break wiki markup (one of | [ ] { } < >). Check the row after pasting.`);
+  const subject = `${spec.sep}{{Tag Link|${spec.tag}}}<br>'''[[${link}|${name}]]'''<br>[[Image:${image}|${spec.width}px]]`;
+  return { text: ['|-', `|${day}`, subject, ...WIKI_ROW_CELLS].join('\n'), warnings };
+}
+
+/** Rows for several picks, in date order (Tuesday to Friday): { text, rows: [{ kind, text, warnings }], warnings }. */
+export function wikiRows(entries) {
+  const rows = [...entries]
+    .sort((a, b) => String(a.iso).localeCompare(String(b.iso)))
+    .map((e) => ({ kind: e.kind, ...wikiRow(e.kind, e.item, e.iso) }));
+  return { text: rows.map((r) => r.text).join('\n'), rows, warnings: rows.flatMap((r) => r.warnings) };
+}

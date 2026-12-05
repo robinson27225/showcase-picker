@@ -7,8 +7,8 @@
 // Placeholder names come from the templates in the Social Scheduler (src/templates.ts) and, for the Cemetery
 // Showcase, from the "Fill from sheet" plan (CEMETERY, N, CATEGORY URL). If a template is renamed there, rename it here.
 
-const VERSION = '0.1.0';
-const RELEASED = '2026-12-03';
+const VERSION = '0.2.0';
+const RELEASED = '2026-12-04';
 
 // The web address of the deployed Apps Script backend (ends in /exec). Leave it empty to switch live refresh and saving picks off: the page then
 // shows the data in data/data.js. It is an address, not a secret.
@@ -43,6 +43,34 @@ const PLACEHOLDERS = {
   ons: ['surname'],
   ops: ['place', 'image', 'link'],
   cemeteries: ['CEMETERY', 'N', 'CATEGORY URL'],
+};
+
+// "Copy wiki row": one table row for Space:Social_Media_Posts. Liza starts the next week's section on Fridays, and Azure later
+// pastes the Social Scheduler's finished rows over these, so only the subject cell is filled in and the link cells stay as the
+// standard placeholders. The ten cells below are copied from the templates file
+// (~/code/docs/social media posts page/social post page markup templates 20261204.txt): Facebook, X, Mastodon, Bluesky,
+// LinkedIn, Instagram, Threads, TikTok (empty for all four showcases), Reddit, and the last cell (YouTube and the G2G link).
+const WIKI_ROW_CELLS = [
+  '|[https://www.facebook.com/WikiTreeOfficial/posts// Link]',
+  '|[https://twitter.com/WikiTreers/status// Link]',
+  '|[https://genealysis.social/@wikitree// Link]',
+  '|[https://bsky.app/profile/wikitree.bsky.social/post// Link]',
+  '|[https://www.linkedin.com/feed/update/urn:li:share:/ Link]',
+  '|[https://www.instagram.com/p// Link]',
+  '|[https://www.threads.com/@wikitreers/post// Link]',
+  '|',
+  '|[https://www.reddit.com/r/wikitree/comments// Link]',
+  '|[https://www.youtube.com/post// Link]<br>{{G2GLink|}}'
+];
+
+// The subject cell of each showcase. `sep` is the first character of the line: "!" makes a heading cell, and the Projects row
+// uses a plain "|" cell, as the live page does. The Cemeteries tag name (Cemeteries), image width (100px),
+// and lack of a row color were confirmed by Azure (relayed by the Social Media Posts markup session). Change them here if the live page changes.
+const WIKI_ROW = {
+  ons: { sep: '!', tag: 'One_Name_Studies', image: 'Steve_s_Tools-50.png', width: 125 },
+  ops: { sep: '!', tag: 'One_Place_Studies', image: 'OPS_Images-4.png', width: 150 },
+  projects: { sep: '|', tag: 'Projects', width: 125, missingImage: 'FIFW-x.png' },
+  cemeteries: { sep: '!', tag: 'Cemeteries', image: 'FIFW-35.png', width: 100 },
 };
 
 // ---- js/dates.js
@@ -823,6 +851,79 @@ function placeholderBlock(kind, item) {
 /** The placeholder names the Social Scheduler template for this showcase asks for. */
 const placeholderNames = (kind) => PLACEHOLDERS[kind] || [];
 
+// ------------------------------------------------------------------------------------------------------------ wiki rows
+// One row of the table on Space:Social_Media_Posts, with only the subject cell filled in. This is table markup, not post text.
+
+const decode = (text) => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
+
+/** "https://www.wikitree.com/wiki/Space:Perth%2C_Ontario_One_Place_Study" to "Perth, Ontario One Place Study" (no "Space:", spaces for underscores), or "" for any other address. */
+function spacePageFromLink(url) {
+  const m = /\/wiki\/Space:([^?#]+)/i.exec(String(url || ''));
+  return m ? decode(m[1]).replace(/_/g, ' ').replace(/\s+/g, ' ').trim() : '';
+}
+
+/** "https://www.wikitree.com/wiki/Help:Bloggers" to "Help:Bloggers". Underscores stay, since a page name may use them. */
+function wikiPageFromUrl(url) {
+  const m = /\/wiki\/([^?#]+)/i.exec(String(url || ''));
+  return m ? decode(m[1]).trim() : '';
+}
+
+// A name with one of these in it would break the link or the table cell.
+const WIKI_BREAKERS = /[|[\]{}<>]/;
+
+/**
+ * The wiki table row for one pick: { text, warnings }. `item` has the shape of the rows of that tab (the same one
+ * placeholderBlock reads) and `iso` is the showcase date, whose weekday gives the Day cell.
+ */
+function wikiRow(kind, item, iso) {
+  const spec = WIKI_ROW[kind];
+  const warnings = [];
+  if (!spec) return { text: '', warnings: [`There is no wiki row for "${kind}".`] };
+  const day = formatDate(iso).slice(0, 3);
+  if (!day) warnings.push('The showcase date is missing, so the Day cell is empty.');
+  let name;
+  let link;
+  let image = spec.image;
+  if (kind === 'ons') {
+    name = spaced(item.surname);
+    link = `Space:${underscored(name)}_Name_Study`;
+  } else if (kind === 'ops') {
+    const page = spacePageFromLink(item.link);
+    link = `Space:${page || `${spaced(item.name)} One Place Study`}`;
+    name = page ? page.replace(/\s+One Place Study$/i, '') : spaced(item.name);
+  } else if (kind === 'projects') {
+    name = item.display || spaced(item.name);
+    link = wikiPageFromUrl(item.url) || `Project:${underscored(item.name)}`;
+    if (item.image && item.image.kind === 'file') image = item.image.value;
+    else {
+      image = spec.missingImage;
+      const odd = item.image && item.image.kind === 'odd' ? ` (the Image cell holds "${item.image.value}")` : '';
+      warnings.push(`${name}: no image file name on the Project Showcase tab${odd}, so the row has the placeholder image ${spec.missingImage}.`);
+    }
+  } else {
+    name = String(item.name || '').trim();
+    link = `:Category:${underscored(name)}`;
+  }
+  if (!name) warnings.push('The name is empty.');
+  if (WIKI_BREAKERS.test(`${name}${link}`)) warnings.push(`${name}: the name has a character that can break wiki markup (one of | [ ] { } < >). Check the row after pasting.`);
+  const subject = `${spec.sep}{{Tag Link|${spec.tag}}}<br>'''[[${link}|${name}]]'''<br>[[Image:${image}|${spec.width}px]]`;
+  return { text: ['|-', `|${day}`, subject, ...WIKI_ROW_CELLS].join('\n'), warnings };
+}
+
+/** Rows for several picks, in date order (Tuesday to Friday): { text, rows: [{ kind, text, warnings }], warnings }. */
+function wikiRows(entries) {
+  const rows = [...entries]
+    .sort((a, b) => String(a.iso).localeCompare(String(b.iso)))
+    .map((e) => ({ kind: e.kind, ...wikiRow(e.kind, e.item, e.iso) }));
+  return { text: rows.map((r) => r.text).join('\n'), rows, warnings: rows.flatMap((r) => r.warnings) };
+}
+
 // ---- js/backend.js
 // The page's side of the Apps Script backend: one function to send a request, and the rule for which address to use.
 // The host code is sent only to the address set in js/config.js. A ?backend= address in the page link is honored only for a
@@ -888,6 +989,7 @@ const state = {
     cemeteries: { region: null, showAll: false },
   },
   values: {},
+  wikiNote: {},
   picked: {},
   chosen: loadChosen(),
 };
@@ -985,10 +1087,14 @@ function chooseButton(kind, id) {
   return `<button type="button" class="btn ${on ? 'btn-primary' : 'btn-outline-secondary'} btn-sm" data-choose="${kind}" data-id="${esc(id)}" aria-pressed="${on}">${on ? 'Chosen' : 'Choose'}</button>`;
 }
 
-/** Choose and Copy values side by side, for the banners. */
-const bannerButtons = (kind, id, copyLabel) => `${chooseButton(kind, id)} ${copyButton(kind, id, copyLabel)}`;
+/** "Copy wiki row": one table row for Space:Social_Media_Posts (table markup for the page, not post text). */
+const wikiButton = (kind, id) =>
+  `<button type="button" class="btn btn-secondary btn-sm" data-wikirow="${kind}" data-id="${esc(id)}" title="Copy a table row for Space:Social_Media_Posts">Copy wiki row</button>`;
 
-const pickCell = (kind, id) => `<span class="sp-pickbtns">${chooseButton(kind, id)} ${copyButton(kind, id)}</span>`;
+/** Choose, Copy values, and Copy wiki row side by side, for the banners. */
+const bannerButtons = (kind, id, copyLabel) => `${chooseButton(kind, id)} ${copyButton(kind, id, copyLabel)} ${wikiButton(kind, id)}`;
+
+const pickCell = (kind, id) => `<span class="sp-pickbtns">${chooseButton(kind, id)} ${copyButton(kind, id)} ${wikiButton(kind, id)}</span>`;
 
 const badge = (text, tone = '') => `<span class="sp-badge ${tone}">${esc(text)}</span>`;
 const link = (url, text) => `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(text)}</a>`;
@@ -1379,11 +1485,16 @@ function chosenBox(kind) {
   if (!c) return '';
   return `<div class="box green sp-chosenbox"><h3>Your pick for ${esc(formatDate(state.target[kind]))}: ${esc(c.title)}${c.custom ? ' <span class="sp-badge gold">typed in</span>' : ''}</h3>
     <pre>${esc(c.block)}</pre><div class="sp-chips"><button type="button" class="btn btn-secondary btn-sm" data-copychosen="${kind}">Copy values</button>
+    <button type="button" class="btn btn-secondary btn-sm" data-wikichosen="${kind}" title="Copy a table row for Space:Social_Media_Posts">Copy wiki row</button>
     <button type="button" class="btn btn-outline-secondary btn-sm" data-clear="${kind}">Clear the pick</button>
     ${writeButton(kind, c)}</div>${writeNote(c)}</div>`;
 }
 
-const bannerHtml = (kind) => `${chosenBox(kind)}${VIEWS[kind].banner()}${customForm(kind)}`;
+/** Anything the last wiki row copy found worth checking, kept until the next copy so it is not lost with the toast. */
+const wikiNoteBox = (kind) => (state.wikiNote[kind] && state.wikiNote[kind].length
+  ? `<div class="status yellow"><b>Check the wiki row you copied:</b> ${state.wikiNote[kind].map(esc).join(' ')}</div>` : '');
+
+const bannerHtml = (kind) => `${wikiNoteBox(kind)}${chosenBox(kind)}${VIEWS[kind].banner()}${customForm(kind)}`;
 
 function missingBox(kind) {
   if (backend.url && !backend.unlocked) return `<div class="status">Unlock with the host code (above) to load the ${esc(VIEWS[kind].title)} data from the sheets and Trello.</div>`;
@@ -1412,7 +1523,7 @@ function renderTable(kind) {
 function valuesHtml(kind) {
   const v = state.values[kind];
   if (!v) return '';
-  return `<div class="box sp-values"><h3>Values for ${esc(v.title)}</h3><pre id="Block-${kind}">${esc(v.block)}</pre>${copyButton(kind, v.id, 'Copy values again')} ${chooseButton(kind, v.id)}</div>`;
+  return `<div class="box sp-values"><h3>Values for ${esc(v.title)}</h3><pre id="Block-${kind}">${esc(v.block)}</pre>${copyButton(kind, v.id, 'Copy values again')} ${wikiButton(kind, v.id)} ${chooseButton(kind, v.id)}</div>`;
 }
 
 function selectTab(kind) {
@@ -1480,6 +1591,28 @@ function lookup(kind, id) {
   return v.rows().find((r) => v.id(r) === id) || null;
 }
 
+/** The item behind a saved choice: a typed-in one is rebuilt from its fields, a listed one is looked up again. */
+function itemForChoice(kind, c) {
+  if (c.custom) return customItem(kind, c.fields || { name: c.title });
+  return lookup(kind, c.id);
+}
+
+/** Copies the wiki table row for one pick and keeps any warnings on the tab so they can be read after the toast is gone. */
+async function copyWikiRow(kind, item) {
+  if (!item) {
+    toast('That pick is not in the current data, so there is nothing to build the row from. Choose it again.');
+    return;
+  }
+  const iso = state.target[kind];
+  const row = wikiRow(kind, item, iso);
+  state.wikiNote[kind] = row.warnings;
+  $(`#Banner-${kind}`).innerHTML = bannerHtml(kind);
+  const ok = await copyText(row.text);
+  const name = VIEWS[kind].pick(item);
+  if (!ok) toast('The browser would not copy. Choose the pick and use Copy values instead, or try again.');
+  else toast(row.warnings.length ? `Copied the wiki row for ${name}. Check: ${row.warnings.join(' ')}` : `Copied the wiki row for ${name}.`);
+}
+
 /** Records (or clears) the choice for the tab's showcase date. */
 function chooseItem(kind, id) {
   const item = lookup(kind, id);
@@ -1524,6 +1657,12 @@ function clearChosen(kind) {
   renderPicks();
 }
 
+const copyWikiButton = (kind, id) => copyWikiRow(kind, lookup(kind, id));
+const copyWikiChosen = (kind) => {
+  const c = chosenFor(kind);
+  return c ? copyWikiRow(kind, itemForChoice(kind, c)) : undefined;
+};
+
 async function copyChosen(kind) {
   const c = chosenFor(kind);
   if (!c) return;
@@ -1547,7 +1686,8 @@ function renderPicks() {
   const have = rows.filter((r) => r.choice).length;
   const buttons = have
     ? `<button type="button" class="btn btn-secondary btn-sm" data-picks="summary">Copy the list</button>
-       <button type="button" class="btn btn-secondary btn-sm" data-picks="values">Copy all values</button>`
+       <button type="button" class="btn btn-secondary btn-sm" data-picks="values">Copy all values</button>
+       <button type="button" class="btn btn-secondary btn-sm" data-picks="rows" title="Table rows for Space:Social_Media_Posts, Tuesday to Friday">Copy the week's wiki rows</button>`
     : '';
   $('#Picks').innerHTML = `<div class="box sp-picks"><h3>Chosen for ${esc(formatRange(state.monday, addDays(state.monday, 4)))} (${have} of ${rows.length})</h3>
     <ul class="sp-pickslist">${items}</ul>${buttons ? `<div class="sp-chips">${buttons}</div>` : ''}
@@ -1558,11 +1698,36 @@ async function copyPicks(what) {
   const rows = picksSummary().filter((r) => r.choice);
   if (!rows.length) return;
   const week = formatRange(state.monday, addDays(state.monday, 4));
+  if (what === 'rows') return copyWeekRows(rows);
   const text = what === 'summary'
     ? [`Showcase picks for ${week}`, ...rows.map((r) => `${formatDate(r.iso)} ${VIEWS[r.kind].short}: ${r.choice.title}`)].join('\n')
     : rows.map((r) => `${VIEWS[r.kind].short} (${formatDate(r.iso)})\n${r.choice.block}`).join('\n\n');
   const ok = await copyText(text);
   toast(ok ? (what === 'summary' ? 'Copied the list of picks.' : 'Copied the values for every pick.') : 'The browser would not copy.');
+}
+
+/** All the chosen picks as wiki table rows, Tuesday to Friday, ready to paste into Space:Social_Media_Posts. */
+async function copyWeekRows(rows) {
+  const entries = [];
+  const missing = [];
+  for (const r of rows) {
+    const item = itemForChoice(r.kind, r.choice);
+    if (item) entries.push({ kind: r.kind, iso: r.iso, item });
+    else missing.push(r.choice.title);
+  }
+  const out = wikiRows(entries);
+  const notes = [...out.warnings, ...missing.map((m) => `${m} is not in the current data, so its row was left out.`)];
+  for (const k of TABS) state.wikiNote[k] = [];
+  if (notes.length) state.wikiNote[state.tab] = notes;
+  $(`#Banner-${state.tab}`).innerHTML = bannerHtml(state.tab);
+  if (!out.text) {
+    toast('No wiki rows to copy.');
+    return;
+  }
+  const ok = await copyText(out.text);
+  const left = TABS.length - rows.length;
+  toast(!ok ? 'The browser would not copy.'
+    : `Copied ${out.rows.length} wiki row${out.rows.length === 1 ? '' : 's'}${left ? ` (${left} showcase${left === 1 ? '' : 's'} not chosen yet)` : ''}.${notes.length ? ` Check: ${notes.join(' ')}` : ''}`);
 }
 
 // ------------------------------------------------------------------------------------------------------------ backend
@@ -1790,7 +1955,7 @@ function renderChecks() {
 function renderFooter() {
   $('#Footer').innerHTML = `<p>Showcase Picker v${esc(VERSION)} (${esc(RELEASED)}) &middot; Created by <a href="https://www.wikitree.com/wiki/Robinson-27225">Robinson-27225</a> &middot;
     Read from ${link(SOURCE_LINKS.sheet, 'the Social Media Post Schedule')}, ${link(SOURCE_LINKS.abby, "Abby's Coordinated Feature Schedule")}, and ${link(SOURCE_LINKS.trello, 'the One Place Studies board')}.
-    This page only shows values to copy. It does not post anything.</p>`;
+    This page only shows values and wiki table rows to copy. It does not post anything.</p>`;
 }
 
 // ------------------------------------------------------------------------------------------------------------- events
@@ -1841,6 +2006,10 @@ function onClick(event) {
   if (custom) return chooseCustom(custom.dataset.custom);
   const clear = event.target.closest('[data-clear]');
   if (clear) return clearChosen(clear.dataset.clear);
+  const wiki = event.target.closest('[data-wikirow]');
+  if (wiki) return copyWikiButton(wiki.dataset.wikirow, wiki.dataset.id);
+  const wikiChosen = event.target.closest('[data-wikichosen]');
+  if (wikiChosen) return copyWikiChosen(wikiChosen.dataset.wikichosen);
   const copyChoice = event.target.closest('[data-copychosen]');
   if (copyChoice) return copyChosen(copyChoice.dataset.copychosen);
   const write = event.target.closest('[data-write]');

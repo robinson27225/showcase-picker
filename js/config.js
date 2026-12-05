@@ -2,8 +2,8 @@
 // Placeholder names come from the templates in the Social Scheduler (src/templates.ts) and, for the Cemetery
 // Showcase, from the "Fill from sheet" plan (CEMETERY, N, CATEGORY URL). If a template is renamed there, rename it here.
 
-export const VERSION = '0.1.0';
-export const RELEASED = '2026-12-03';
+export const VERSION = '0.2.0';
+export const RELEASED = '2026-12-04';
 
 // The web address of the deployed Apps Script backend (ends in /exec). Leave it empty to switch live refresh and saving picks off: the page then
 // shows the data in data/data.js. It is an address, not a secret.
@@ -38,4 +38,32 @@ export const PLACEHOLDERS = {
   ons: ['surname'],
   ops: ['place', 'image', 'link'],
   cemeteries: ['CEMETERY', 'N', 'CATEGORY URL'],
+};
+
+// "Copy wiki row": one table row for Space:Social_Media_Posts. Liza starts the next week's section on Fridays, and Azure later
+// pastes the Social Scheduler's finished rows over these, so only the subject cell is filled in and the link cells stay as the
+// standard placeholders. The ten cells below are copied from the templates file
+// (~/code/docs/social media posts page/social post page markup templates 20261204.txt): Facebook, X, Mastodon, Bluesky,
+// LinkedIn, Instagram, Threads, TikTok (empty for all four showcases), Reddit, and the last cell (YouTube and the G2G link).
+export const WIKI_ROW_CELLS = [
+  '|[https://www.facebook.com/WikiTreeOfficial/posts// Link]',
+  '|[https://twitter.com/WikiTreers/status// Link]',
+  '|[https://genealysis.social/@wikitree// Link]',
+  '|[https://bsky.app/profile/wikitree.bsky.social/post// Link]',
+  '|[https://www.linkedin.com/feed/update/urn:li:share:/ Link]',
+  '|[https://www.instagram.com/p// Link]',
+  '|[https://www.threads.com/@wikitreers/post// Link]',
+  '|',
+  '|[https://www.reddit.com/r/wikitree/comments// Link]',
+  '|[https://www.youtube.com/post// Link]<br>{{G2GLink|}}'
+];
+
+// The subject cell of each showcase. `sep` is the first character of the line: "!" makes a heading cell, and the Projects row
+// uses a plain "|" cell, as the live page does. The Cemeteries tag name (Cemeteries), image width (100px),
+// and lack of a row color were confirmed by Azure (relayed by the Social Media Posts markup session). Change them here if the live page changes.
+export const WIKI_ROW = {
+  ons: { sep: '!', tag: 'One_Name_Studies', image: 'Steve_s_Tools-50.png', width: 125 },
+  ops: { sep: '!', tag: 'One_Place_Studies', image: 'OPS_Images-4.png', width: 150 },
+  projects: { sep: '|', tag: 'Projects', width: 125, missingImage: 'FIFW-x.png' },
+  cemeteries: { sep: '!', tag: 'Cemeteries', image: 'FIFW-35.png', width: 100 },
 };

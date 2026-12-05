@@ -4,8 +4,15 @@ Versions are `0.x` while the page is being tried out. The current version is sho
 `VERSION` and `RELEASED` in `js/config.js`, `version` in `package.json`, and add an entry here (a test checks they agree).
 Documentation-only changes (README) don't get a new version.
 
+## 0.2.0 (2026-12-04)
+- **Copy wiki row.** A button on every tab (in the table, the banners, the values box, and the pick box) copies one table row for
+  `Space:Social_Media_Posts`: the day, the subject cell for that showcase, and the standard empty link cells. **Copy the week's wiki rows**
+  in the picks list copies every chosen pick, Tuesday to Friday. Requested so Liza can paste each pick on Fridays. It is table markup,
+  not post text. Warnings (a project with no image file name, a name with characters that break wiki tables) show in a box on the
+  tab and in the message after copying.
+
 ## 0.1.0 (2026-12-03)
-First version, not yet uploaded to the Apps server.
+First version (uploaded to the Apps server on 2026-12-04).
 - **One page for the week's four showcase picks.** Four tabs: Projects (Thursday), One Name Studies (Tuesday), One Place
   Studies (Wednesday), and Cemeteries (Friday). Each tab has search, sortable columns, and a date box that starts on the next
   day of that showcase.
