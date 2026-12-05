@@ -106,3 +106,37 @@ export async function lookupFacts(kind, name, fetchFn = (...args) => fetch(...ar
     return failed;
   }
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// The One Name Study coordinator, from the surname's genealogy page on WikiTree (https://www.wikitree.com/genealogy/DEW).
+// That page names the coordinator with a link to their profile. It is a public page, and a page on apps.wikitree.com may read it.
+
+const GENEALOGY = 'https://www.wikitree.com/genealogy/';
+
+/** The coordinators named on a surname's genealogy page: [{ id: 'Dew-255', name: 'Melissa (Dew) Daniel' }]. Empty when none is listed. */
+export function parseCoordinators(html) {
+  const text = String(html || '');
+  const at = text.search(/Coordinators?:/);
+  if (at < 0) return [];
+  const rest = text.slice(at);
+  const end = rest.search(/<button|<\/div>/);
+  const part = rest.slice(0, end > 0 ? end : 600);
+  const found = [];
+  for (const m of part.matchAll(/href="(?:https:\/\/www\.wikitree\.com)?\/wiki\/([^"?#\s/]+-\d+)"[^>]*>([^<]+)</g)) {
+    if (!found.some((c) => c.id === m[1])) found.push({ id: decodeURIComponent(m[1]), name: m[2].trim() });
+  }
+  return found;
+}
+
+/** Asks WikiTree for the coordinator of a surname's study. Always resolves to { ok, coordinators, error }; a failure is a plain message. */
+export async function lookupCoordinators(surname, fetchFn = (...args) => fetch(...args)) {
+  const slug = String(surname || '').trim().replace(/\s+/g, '_').toUpperCase();
+  if (!slug) return { ok: false, coordinators: [], error: 'Type the surname first.' };
+  try {
+    const res = await fetchFn(`${GENEALOGY}${encodeURIComponent(slug)}`);
+    if (!res.ok) return { ok: false, coordinators: [], error: 'WikiTree did not answer for the coordinator. Type the leaders in by hand.' };
+    return { ok: true, coordinators: parseCoordinators(await res.text()) };
+  } catch {
+    return { ok: false, coordinators: [], error: 'WikiTree did not answer for the coordinator. Type the leaders in by hand.' };
+  }
+}

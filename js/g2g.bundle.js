@@ -7,7 +7,7 @@
 // Placeholder names come from the templates in the Social Scheduler (src/templates.ts) and, for the Cemetery
 // Showcase, from the "Fill from sheet" plan (CEMETERY, N, CATEGORY URL). If a template is renamed there, rename it here.
 
-const VERSION = '0.4.1';
+const VERSION = '0.4.2';
 const RELEASED = '2026-12-05';
 
 // The web address of the deployed Apps Script backend (ends in /exec). Leave it empty to switch live refresh and saving picks off: the page then
@@ -914,6 +914,40 @@ async function lookupFacts(kind, name, fetchFn = (...args) => fetch(...args)) {
   }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------
+// The One Name Study coordinator, from the surname's genealogy page on WikiTree (https://www.wikitree.com/genealogy/DEW).
+// That page names the coordinator with a link to their profile. It is a public page, and a page on apps.wikitree.com may read it.
+
+const GENEALOGY = 'https://www.wikitree.com/genealogy/';
+
+/** The coordinators named on a surname's genealogy page: [{ id: 'Dew-255', name: 'Melissa (Dew) Daniel' }]. Empty when none is listed. */
+function parseCoordinators(html) {
+  const text = String(html || '');
+  const at = text.search(/Coordinators?:/);
+  if (at < 0) return [];
+  const rest = text.slice(at);
+  const end = rest.search(/<button|<\/div>/);
+  const part = rest.slice(0, end > 0 ? end : 600);
+  const found = [];
+  for (const m of part.matchAll(/href="(?:https:\/\/www\.wikitree\.com)?\/wiki\/([^"?#\s/]+-\d+)"[^>]*>([^<]+)</g)) {
+    if (!found.some((c) => c.id === m[1])) found.push({ id: decodeURIComponent(m[1]), name: m[2].trim() });
+  }
+  return found;
+}
+
+/** Asks WikiTree for the coordinator of a surname's study. Always resolves to { ok, coordinators, error }; a failure is a plain message. */
+async function lookupCoordinators(surname, fetchFn = (...args) => fetch(...args)) {
+  const slug = String(surname || '').trim().replace(/\s+/g, '_').toUpperCase();
+  if (!slug) return { ok: false, coordinators: [], error: 'Type the surname first.' };
+  try {
+    const res = await fetchFn(`${GENEALOGY}${encodeURIComponent(slug)}`);
+    if (!res.ok) return { ok: false, coordinators: [], error: 'WikiTree did not answer for the coordinator. Type the leaders in by hand.' };
+    return { ok: true, coordinators: parseCoordinators(await res.text()) };
+  } catch {
+    return { ok: false, coordinators: [], error: 'WikiTree did not answer for the coordinator. Type the leaders in by hand.' };
+  }
+}
+
 // ---- js/g2gpage.js
 // The G2G post page: a short form for each showcase, the finished post shown as it will look, and a Copy button for each part
 // of the G2G "Ask a Question" form. It only makes text to copy. It never posts to G2G and never reads anything from WikiTree.
@@ -1114,6 +1148,17 @@ async function runLookup(kind) {
       if (kind === 'ons' && r.countries.length) v.countries = r.countries.join(', ');
       const bits = [`${r.found.toLocaleString('en-US')} public profiles`, r.earliest ? `earliest birth year ${r.earliest}` : '', r.countries.length && kind === 'ons' ? `most births in ${r.countries.join(', ')}` : ''].filter(Boolean);
       message = `Found ${bits.join(', ')}. Check them before posting.${kind === 'ons' ? (filledCount ? ' The profile count was empty, so it was filled in from WikiTree+ (surname at birth).' : ' The profile count above was kept as it was.') : ''}`;
+    }
+  }
+  if (kind === 'ons') {
+    // The study coordinator is on the surname's genealogy page. It fills the leaders box only when that box is empty.
+    const c = await lookupCoordinators(name);
+    if (!c.ok) message += ` ${c.error}`;
+    else if (!c.coordinators.length) message += ' The surname page lists no study coordinator.';
+    else if (String(v.leaders || '').trim()) message += ` The leaders box was kept as it was (the surname page names ${c.coordinators.map((x) => `${x.name}, ${x.id}`).join(' and ')}).`;
+    else {
+      v.leaders = c.coordinators.map((x) => x.id).join(', ');
+      message += ` Coordinator from the surname page: ${c.coordinators.map((x) => `${x.name} (${x.id})`).join(' and ')}.`;
     }
   }
   lookups[kind] = { busy: false, message };

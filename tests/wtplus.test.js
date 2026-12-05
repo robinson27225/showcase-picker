@@ -107,3 +107,25 @@ test('summarizeProfiles names England or Scotland instead of the overlapping Uni
   const csv = 'Birth Date Txt;Birth Location\n1800;"X, UK"\n1801;"Y, UK"\n1802;"Z, Scotland"\n1803;"W, Canada"';
   assert.deepEqual(summarizeProfiles(csv).countries, ['Canada', 'Scotland']);
 });
+
+import { lookupCoordinators, parseCoordinators } from '../js/wtplus.js';
+
+const PAGE = '<div>Coordinator: <a href="/wiki/Dew-255">Melissa (Dew) Daniel</a> <button class="btn">contact Melissa</button></div><div>Top: <a href="/wiki/Other-1">Other</a></div>';
+
+test('parseCoordinators reads the ID and name after "Coordinator:" and nothing after it', () => {
+  assert.deepEqual(parseCoordinators(PAGE), [{ id: 'Dew-255', name: 'Melissa (Dew) Daniel' }]);
+  assert.deepEqual(parseCoordinators('<p>Coordinators: <a href="https://www.wikitree.com/wiki/A-1">A</a> and <a href="/wiki/B-2">B</a></p>').map((c) => c.id), ['A-1', 'B-2']);
+  assert.deepEqual(parseCoordinators('<p>No coordinator here</p>'), []);
+  assert.deepEqual(parseCoordinators(''), []);
+});
+
+test('lookupCoordinators asks for the upper-case surname page and never throws', async () => {
+  const urls = [];
+  const ok = await lookupCoordinators('Dew', async (u) => { urls.push(u); return { ok: true, text: async () => PAGE }; });
+  assert.deepEqual(ok, { ok: true, coordinators: [{ id: 'Dew-255', name: 'Melissa (Dew) Daniel' }] });
+  assert.deepEqual(urls, ['https://www.wikitree.com/genealogy/DEW']);
+  assert.equal((await lookupCoordinators('Mac Farlane', async (u) => { urls.push(u); return { ok: true, text: async () => '' }; })).coordinators.length, 0);
+  assert.ok(urls[1].endsWith('/MAC_FARLANE'));
+  for (const f of [async () => { throw new Error('x'); }, async () => ({ ok: false, status: 404 })]) assert.equal((await lookupCoordinators('Dew', f)).ok, false);
+  assert.equal((await lookupCoordinators('', async () => assert.fail('no request'))).ok, false);
+});

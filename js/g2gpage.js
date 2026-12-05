@@ -7,7 +7,7 @@ import { addDays, formatDate, normalizeDate, planningMonday, todayISO } from './
 import { toHtml, toPlain, toElements } from './richtext.js';
 import { SHOWCASES, SOCIAL } from './g2gtemplates.js';
 import { applyPicks, g2gPost } from './g2g.js';
-import { lookupFacts } from './wtplus.js';
+import { lookupCoordinators, lookupFacts } from './wtplus.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -203,6 +203,17 @@ async function runLookup(kind) {
       if (kind === 'ons' && r.countries.length) v.countries = r.countries.join(', ');
       const bits = [`${r.found.toLocaleString('en-US')} public profiles`, r.earliest ? `earliest birth year ${r.earliest}` : '', r.countries.length && kind === 'ons' ? `most births in ${r.countries.join(', ')}` : ''].filter(Boolean);
       message = `Found ${bits.join(', ')}. Check them before posting.${kind === 'ons' ? (filledCount ? ' The profile count was empty, so it was filled in from WikiTree+ (surname at birth).' : ' The profile count above was kept as it was.') : ''}`;
+    }
+  }
+  if (kind === 'ons') {
+    // The study coordinator is on the surname's genealogy page. It fills the leaders box only when that box is empty.
+    const c = await lookupCoordinators(name);
+    if (!c.ok) message += ` ${c.error}`;
+    else if (!c.coordinators.length) message += ' The surname page lists no study coordinator.';
+    else if (String(v.leaders || '').trim()) message += ` The leaders box was kept as it was (the surname page names ${c.coordinators.map((x) => `${x.name}, ${x.id}`).join(' and ')}).`;
+    else {
+      v.leaders = c.coordinators.map((x) => x.id).join(', ');
+      message += ` Coordinator from the surname page: ${c.coordinators.map((x) => `${x.name} (${x.id})`).join(' and ')}.`;
     }
   }
   lookups[kind] = { busy: false, message };

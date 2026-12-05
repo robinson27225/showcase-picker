@@ -4,6 +4,11 @@ Versions are `0.x` while the page is being tried out. The current version is sho
 `VERSION` and `RELEASED` in `js/config.js`, `version` in `package.json`, and add an entry here (a test checks they agree).
 Documentation-only changes (README) don't get a new version.
 
+## 0.4.2 (2026-12-05)
+- The "Look up facts on WikiTree+" button on a One Name Study form also reads the study coordinator from the surname's page on WikiTree
+  (`https://www.wikitree.com/genealogy/SURNAME`, the "Coordinator:" line) and puts their WikiTree ID in the leaders box. Leaders already typed
+  in are kept. If the page names no coordinator, or WikiTree does not answer, the page says so.
+
 ## 0.4.1 (2026-12-05)
 - The "Look up facts on WikiTree+" button on a One Name Study form now fills the profile count when that box is empty (for example when the
   picker's count did not come through). A count already in the box, from the picker or typed by hand, is still never replaced.
