@@ -1,5 +1,5 @@
 // The page's side of the Apps Script backend: one function to send a request, and the rule for which address to use.
-// The host code is sent only to the address set in js/config.js. A ?backend= address in the page link is honored only for a
+// The code is sent only to the address set in js/config.js. A ?backend= address in the page link is honored only for a
 // stand-in server on this computer, so a link someone else sends cannot make the page post the code somewhere else.
 
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i;

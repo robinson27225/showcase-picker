@@ -1,0 +1,121 @@
+// The four weekly G2G showcase posts, as templates. The wording lives here and nowhere else: js/g2g.js fills the blanks,
+// the page (g2g.html) shows the result, and ~/code/docs/showcase-picker/g2g-templates.md is a readable copy of this file.
+//
+// Blanks: {{name}} must be filled (an empty one shows as [NAME] and is listed under "Check before posting").
+//         {{name?}} is optional: a line with an empty optional blank is left out.
+// Source: "## " headings, "![description](address)" pictures, [text](address) links, "* " bullets (see js/richtext.js).
+//
+// A title over 60 characters falls back to titleShort (no series hashtag) when the template has one.
+//
+// Written for search as well as for people (see the wikitree-copywriter skill, craft-and-seo.md):
+//   * The title is 60 characters or fewer where the name allows, with the series name last so it reads like the old posts.
+//   * The first sentence names the study, project, or cemetery and says WikiTree is free.
+//   * Headings say what the section is; links use descriptive words; the picture has a description (alt text).
+//   * No numbers or claims the leader did not give: the profile count, start date, and "about" line are optional blanks.
+
+const WT = 'https://www.wikitree.com';
+
+/** Official accounts, used when a leader has no link to this week's post on a platform. */
+export const SOCIAL = [
+  { key: 'x', label: 'X/Twitter', account: 'https://x.com/WikiTreers' },
+  { key: 'mastodon', label: 'Mastodon', account: 'https://genealysis.social/@wikitree' },
+  { key: 'bluesky', label: 'BlueSky', account: 'https://bsky.app/profile/wikitree.bsky.social' },
+  { key: 'facebook', label: 'Facebook', account: 'https://www.facebook.com/WikiTreeOfficial' },
+  { key: 'linkedin', label: 'LinkedIn', account: 'https://www.linkedin.com/company/wikitree' },
+  { key: 'instagram', label: 'Instagram', account: 'https://www.instagram.com/wikitreers/' },
+  { key: 'threads', label: 'Threads', account: 'https://www.threads.com/@wikitreers' },
+  { key: 'reddit', label: 'Reddit', account: 'https://www.reddit.com/r/wikitree/', onlyFor: ['ons'] },
+  { key: 'youtube', label: 'YouTube', account: 'https://www.youtube.com/@WikiTreers' },
+];
+
+// Tags every showcase post has had (read from the live ONS, OPS, and cemetery posts). The name-specific tags are added after these.
+const COMMON_TAGS = ['ambassadors', 'social_media', 'wikitree_love'];
+
+export const SHOWCASES = {
+  ons: {
+    label: 'One Name Studies',
+    day: 'Tuesday',
+    series: 'OneNameTuesday',
+    projectUrl: `${WT}/wiki/Project:One_Name_Study`,
+    joinUrl: `${WT}/g2g/1518087`,
+    defaultImage: 'Steve_s_Tools-50.png',
+    tags: ['one_name_studies', ...COMMON_TAGS, 'cousin_bait'],
+    title: '{{surname}} One Name Study Showcase: #OneNameTuesday',
+    titleShort: '{{surname}} One Name Study Showcase',
+    alt: 'Graphic for the {{surname}} One Name Study showcase',
+    body: `## {{surname}} One Name Study Showcase
+![{{imageAlt}}]({{imageUrl}})
+The [{{surname}} Name Study]({{studyUrl}}) is this week's [One Name Study]({{projectUrl}}) showcase on WikiTree, the free family tree where genealogists collaborate. {{startedSentence?}}
+{{aboutLine?}}
+{{profilesSentence}} Are you researching {{surname}} family history? Visit the [study page]({{studyUrl}}) to see how you can help.
+## Join the conversation
+Share about your own One Name Study with [#OneNameTuesday](https://twitter.com/hashtag/OneNameTuesday) on {{socialList}}.
+## Start a One Name Study
+Would you like to start a [One Name Study]({{projectUrl}})? Answer the [project join post]({{joinUrl}})!`,
+  },
+
+  ops: {
+    label: 'One Place Studies',
+    day: 'Wednesday',
+    series: 'OnePlaceWednesday',
+    projectUrl: `${WT}/wiki/Project:One_Place_Studies`,
+    joinUrl: `${WT}/g2g/1686589`,
+    defaultImage: 'OPS_Images-4.png',
+    tags: ['one_place_studies', ...COMMON_TAGS, 'cousin_bait'],
+    title: '{{place}} One Place Study Showcase: #OnePlaceWednesday',
+    titleShort: '{{place}} One Place Study Showcase',
+    alt: 'Graphic for the {{place}} One Place Study showcase',
+    body: `## {{place}} One Place Study Showcase
+![{{imageAlt}}]({{imageUrl}})
+The [{{place}} One Place Study]({{studyUrl}}) is this week's [One Place Studies]({{projectUrl}}) showcase on WikiTree, the free family tree where genealogists collaborate.
+{{aboutLine?}}
+Explore the lives and stories of the people of {{place}} through collaborative genealogy research. Visit the [study page]({{studyUrl}}) to see how you can help.
+## Join the conversation
+Share about your own place with [#OnePlaceWednesday](https://twitter.com/hashtag/OnePlaceWednesday) on {{socialList}}.
+## Start a One Place Study
+Would you like to begin a [study of a building, street, cemetery, or town]({{projectUrl}})? Answer the [project join post]({{joinUrl}})!`,
+  },
+
+  projects: {
+    label: 'Projects',
+    day: 'Thursday',
+    series: 'ProjectShowcase',
+    projectUrl: `${WT}/wiki/Help:Projects`,
+    joinUrl: '',
+    defaultImage: '',
+    tags: ['projects', ...COMMON_TAGS],
+    title: '{{display}} Project Showcase: Join Us on WikiTree',
+    titleShort: '{{display}} Project Showcase',
+    alt: '{{display}} Project image',
+    body: `## {{display}} Project Showcase
+![{{imageAlt}}]({{imageUrl}})
+The [{{display}} Project]({{studyUrl}}) is this week's Project Showcase on WikiTree, the free family tree where genealogists collaborate.
+{{aboutLine?}}
+Would you like to help? Visit the [{{display}} Project page]({{studyUrl}}) to see how to join. {{joinLine?}}
+## Join the conversation
+Follow the Project Showcase on {{socialList}}.
+## Find more projects
+WikiTree projects bring members together around a place, a topic, or a task. Browse them all on the [WikiTree Projects page]({{projectUrl}}).`,
+  },
+
+  cemeteries: {
+    label: 'Cemeteries',
+    day: 'Friday',
+    series: 'Cemeteries',
+    projectUrl: `${WT}/wiki/Project:Cemeterist`,
+    joinUrl: `${WT}/g2g/1966915`,
+    defaultImage: 'Cemeterist_Project-1.png',
+    tags: ['cemeteries', ...COMMON_TAGS],
+    title: 'Cemetery Showcase: {{name}}',
+    alt: "Cemeterist Project graphic for this week's Cemetery Showcase",
+    body: `## Cemetery Showcase: {{name}}
+![{{imageAlt}}]({{imageUrl}})
+This week's Cemetery Showcase features the [{{name}}]({{studyUrl}}) category on WikiTree, the free family tree where genealogists collaborate. The category is part of the work of the [Cemeterist Project]({{projectUrl}}), which documents the final resting places of our ancestors.
+{{aboutLine?}}
+{{profilesSentence}} Are you related or connected to anyone buried here? Browse the [category]({{studyUrl}}) to see who you might find.
+## Join the conversation
+Share your cemetery finds with [#Cemeteries](https://twitter.com/hashtag/Cemeteries) on {{socialList}}.
+## Help document more cemeteries
+Are you interested in helping document the final resting places of our ancestors? Join the [Cemeterist Project]({{projectUrl}}) and answer the [project welcome post]({{joinUrl}})!`,
+  },
+};

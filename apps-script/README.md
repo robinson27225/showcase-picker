@@ -2,7 +2,7 @@
 
 This is the small program that sits behind the page. It runs in your Google account and does four things:
 
-- **Checks the host code** you type into the page, so the schedule never reaches anyone who does not have it.
+- **Checks the code** you type into the page, so the schedule never reaches anyone who does not have it.
 - **Reads this week from the live sheets and the Trello board** (the page's data, no refresh task needed).
 - **Refresh now**: reads them again when you press the button.
 - **Writes a pick back**, only after the page has shown you exactly what will change and you press **Write it**.
@@ -48,7 +48,7 @@ Schedule). The script runs as that account.
 
 1. Press **Deploy**, then **New deployment**. Next to "Select type", choose **Web app**.
 2. Description: `Showcase Picker 0.1.0`. **Execute as: Me.** **Who has access: Anyone.** ("Anyone" only means the address works without a Google
-   sign-in. Nothing is returned without the host code.)
+   sign-in. Nothing is returned without the code.)
 3. Press **Deploy**. Google asks you to authorize the script: choose your account and allow it. (If you see "Google hasn't verified this
    app", choose **Advanced**, then **Go to Showcase Picker backend**. It is your own script.)
 4. Copy the **Web app URL** (it ends in `/exec`). Send it to Claude so it goes into `js/config.js`. It is an address, not a secret.
@@ -92,7 +92,7 @@ Send Claude the Web app URL. It goes into `js/config.js` as `BACKEND_URL`, and y
 
 ## Changing it later
 
-- **A new host code:** change `HOST_CODE` in Script Properties. Nothing else.
+- **A new code:** change `HOST_CODE` in Script Properties. Nothing else.
 - **New Trello key or token:** change the two properties.
 - **New code from Claude:** paste the new `ShowcasePicker.gs` over the old one, then **Deploy**, **Manage deployments**, the pencil, **Version: New version**, **Deploy**.
   The web address stays the same.

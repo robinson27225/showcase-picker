@@ -7,7 +7,7 @@ import { CONTINENTS } from './regions.js';
 import { underscored } from './build.js';
 import { backendAddress, callBackend } from './backend.js';
 import {
-  placeholderBlock, placesNamedIn, plannedFor, projectsNamedIn, projectStatus, rankCandidates, rankProjects, regionFor, scheduleFor,
+  g2gFields, g2gLink, placeholderBlock, placesNamedIn, plannedFor, projectsNamedIn, projectStatus, rankCandidates, rankProjects, regionFor, scheduleFor,
   studyDates, suggestOps, themeMatches, weeksSince, wikiRow, wikiRows,
 } from './model.js';
 
@@ -527,6 +527,13 @@ function customForm(kind) {
     <p class="sp-muted">Use this for a study prepared after the last refresh, or a different pick. The link is built from the name if you leave it empty, so check that it opens.</p></details>`;
 }
 
+/** "Make the G2G post": opens the G2G post page with the form filled in from the pick. Empty when the pick is not in the data. */
+function g2gButton(kind, c, small = true) {
+  const item = itemForChoice(kind, c);
+  const href = item ? g2gLink(kind, item) : '';
+  return href ? `<a class="btn btn-secondary${small ? ' btn-sm' : ''}" href="${esc(href)}" target="_blank" rel="noopener" title="Opens the G2G post page with this pick filled in">Make the G2G post</a>` : '';
+}
+
 /** The pick for the tab's date, with its values, shown above the rest of the tab so it cannot be missed. */
 function chosenBox(kind) {
   const c = chosenFor(kind);
@@ -535,6 +542,7 @@ function chosenBox(kind) {
     <pre>${esc(c.block)}</pre><div class="sp-chips"><button type="button" class="btn btn-secondary btn-sm" data-copychosen="${kind}">Copy values</button>
     <button type="button" class="btn btn-secondary btn-sm" data-wikichosen="${kind}" title="Copy a table row for Space:Social_Media_Posts">Copy wiki row</button>
     <button type="button" class="btn btn-outline-secondary btn-sm" data-clear="${kind}">Clear the pick</button>
+    ${g2gButton(kind, c)}
     ${writeButton(kind, c)}</div>${writeNote(c)}</div>`;
 }
 
@@ -545,7 +553,7 @@ const wikiNoteBox = (kind) => (state.wikiNote[kind] && state.wikiNote[kind].leng
 const bannerHtml = (kind) => `${wikiNoteBox(kind)}${chosenBox(kind)}${VIEWS[kind].banner()}${customForm(kind)}`;
 
 function missingBox(kind) {
-  if (backend.url && !backend.unlocked) return `<div class="status">Unlock with the host code (above) to load the ${esc(VIEWS[kind].title)} data from the sheets and Trello.</div>`;
+  if (backend.url && !backend.unlocked) return `<div class="status">Unlock with the code (above) to load the ${esc(VIEWS[kind].title)} data from the sheets and Trello.</div>`;
   return `<div class="status red">There is no ${esc(VIEWS[kind].title)} data yet. Refresh the data (see the README), then reload this page.</div>`;
 }
 
@@ -669,7 +677,7 @@ function chooseItem(kind, id) {
   const map = (state.chosen[kind] = state.chosen[kind] || {});
   const cleared = map[iso] && map[iso].id === id;
   if (cleared) delete map[iso];
-  else map[iso] = { id, title: VIEWS[kind].pick(item), block: placeholderBlock(kind, item) };
+  else map[iso] = { id, title: VIEWS[kind].pick(item), block: placeholderBlock(kind, item), g2g: g2gFields(kind, item) };
   const saved = saveChosen();
   renderBannerAndTable(kind);
   $(`#Values-${kind}`).innerHTML = valuesHtml(kind);
@@ -690,7 +698,7 @@ function chooseCustom(kind) {
   const item = customItem(kind, values);
   const iso = state.target[kind];
   const map = (state.chosen[kind] = state.chosen[kind] || {});
-  map[iso] = { id: `custom:${values.name}`, title: values.name, block: placeholderBlock(kind, item), custom: true, fields: values };
+  map[iso] = { id: `custom:${values.name}`, title: values.name, block: placeholderBlock(kind, item), custom: true, fields: values, g2g: g2gFields(kind, item) };
   const saved = saveChosen();
   renderBannerAndTable(kind);
   renderPicks();
@@ -730,7 +738,8 @@ function renderPicks() {
   const rows = picksSummary();
   const items = rows.map(({ kind, iso, choice }) => `<li><span class="sp-pickday">${esc(formatShort(iso))} ${esc(VIEWS[kind].short)}</span>
     ${choice ? `<b>${esc(choice.title)}</b>${choice.custom ? ' <span class="sp-muted">(typed in)</span>' : ''}` : '<span class="sp-muted">not chosen yet</span>'}
-    <button type="button" class="sp-linkbtn" data-tab="${kind}">${choice ? 'Change' : 'Choose'}</button></li>`).join('');
+    <button type="button" class="sp-linkbtn" data-tab="${kind}">${choice ? 'Change' : 'Choose'}</button>
+    ${choice ? g2gButton(kind, choice).replace('btn btn-secondary btn-sm', 'sp-linkbtn').replace('Make the G2G post', 'G2G post') : ''}</li>`).join('');
   const have = rows.filter((r) => r.choice).length;
   const buttons = have
     ? `<button type="button" class="btn btn-secondary btn-sm" data-picks="summary">Copy the list</button>
@@ -779,7 +788,7 @@ async function copyWeekRows(rows) {
 }
 
 // ------------------------------------------------------------------------------------------------------------ backend
-// The Apps Script backend (apps-script/) reads the sheets and Trello live and writes picks back. The host code is typed in
+// The Apps Script backend (apps-script/) reads the sheets and Trello live and writes picks back. The code is typed in
 // once per tab, kept in memory only, and sent only to the backend. Without a backend address the page shows data/data.js.
 
 const backend = { url: backendAddress(BACKEND_URL, location.search), code: '', unlocked: false, busy: '', message: '', cached: false };
@@ -811,7 +820,7 @@ function renderBackend() {
   const note = backend.message ? `<p class="sp-error" role="alert">${esc(backend.message)}</p>` : '';
   if (!backend.unlocked) {
     el.innerHTML = `<form class="box sp-unlock" id="UnlockForm">
-      <label for="HostCode">Host code</label>
+      <label for="HostCode">Code</label>
       <div class="sp-controls"><input class="form-control" id="HostCode" name="hostcode" type="password" autocomplete="current-password" ${busy ? 'disabled' : ''}>
       <button type="submit" class="btn btn-primary btn-sm" ${busy ? 'disabled' : ''}>${busy === 'unlock' ? 'Unlocking...' : 'Unlock'}</button></div>
       <p class="sp-muted">${busy === 'unlock' ? 'Reading the sheets and Trello. This takes about ten seconds.' : 'Unlocking loads this week from the sheets and Trello, and lets you write picks back. The code stays in this tab and is sent only to the backend.'}</p>${note}</form>`;
@@ -834,7 +843,7 @@ function applyLive(fresh, cached) {
 
 async function unlock(code) {
   if (!code) {
-    backend.message = 'Type the host code first.';
+    backend.message = 'Type the code first.';
     return renderBackend();
   }
   backend.busy = 'unlock';
@@ -881,7 +890,7 @@ const writeButton = (kind, choice) => (backend.unlocked
 
 function writeNote(choice) {
   if (choice.written) return `<p class="sp-muted">Written ${esc(shortWhen(choice.written.at))}: ${esc(choice.written.summary)}</p>`;
-  if (backend.url && !backend.unlocked) return '<p class="sp-muted">Unlock with the host code to write this pick to the sheet or Trello.</p>';
+  if (backend.url && !backend.unlocked) return '<p class="sp-muted">Unlock with the code to write this pick to the sheet or Trello.</p>';
   return '';
 }
 

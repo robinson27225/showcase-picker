@@ -304,3 +304,36 @@ export function wikiRows(entries) {
     .map((e) => ({ kind: e.kind, ...wikiRow(e.kind, e.item, e.iso) }));
   return { text: rows.map((r) => r.text).join('\n'), rows, warnings: rows.flatMap((r) => r.warnings) };
 }
+
+// ---------------------------------------------------------------------------------------------------- G2G post page link
+// "Make the G2G post" opens g2g.html with the form already filled in from the pick. The page does the writing (js/g2g.js);
+// this only carries the facts across, as a link, so nothing is stored or sent anywhere.
+
+/** The facts the G2G page needs for a pick, as plain text fields ({} when the pick has no name). */
+export function g2gFields(kind, item) {
+  const out = {};
+  const put = (key, value) => { if (value != null && String(value).trim() !== '') out[key] = String(value).trim(); };
+  if (kind === 'ons') {
+    put('name', item.surname);
+    put('profiles', item.profiles);
+  } else if (kind === 'ops') {
+    put('name', item.name);
+    put('link', item.link);
+  } else if (kind === 'projects') {
+    put('name', item.name);
+    put('display', item.display && item.display !== item.name ? item.display : '');
+    put('link', item.url);
+    if (item.image && item.image.kind === 'file') put('image', item.image.value);
+  } else if (kind === 'cemeteries') {
+    put('name', item.name);
+    put('profiles', item.profiles);
+    put('link', item.url);
+  }
+  return out.name ? out : {};
+}
+
+/** A relative link to g2g.html for a pick, or '' when the pick has no name. */
+export function g2gLink(kind, item) {
+  const fields = g2gFields(kind, item);
+  return fields.name ? `g2g.html?${new URLSearchParams({ kind, ...fields })}` : '';
+}

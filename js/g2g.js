@@ -1,0 +1,212 @@
+// Fills the G2G showcase templates (js/g2gtemplates.js) with what a leader types in, and works out the other G2G form fields
+// (the title, the WikiTree ID/URL field, and the tags). Pure functions, no page needed, so the tests can run them.
+// It only joins the leader's facts to the template's wording: it never invents a number, date, or description.
+
+import { md5 } from './md5.js';
+import { SHOWCASES, SOCIAL } from './g2gtemplates.js';
+
+const WIKI = 'https://www.wikitree.com';
+const clean = (s) => String(s ?? '').trim().replace(/\s+/g, ' ');
+const underscored = (s) => clean(s).replace(/ /g, '_');
+const isUrl = (s) => /^https?:\/\/\S+$/i.test(String(s || '').trim());
+
+/** A WikiTree page address. Brackets that would end a Markdown link early are escaped. */
+export function wikiUrl(page) {
+  return `${WIKI}/wiki/${encodeURI(underscored(page))}`.replace(/\(/g, '%28').replace(/\)/g, '%29');
+}
+
+/** "https://www.wikitree.com/wiki/Space:Perth%2C_Ontario" -> "Space:Perth,_Ontario"; anything else -> ''. */
+export function pageFromUrl(url) {
+  const m = String(url || '').trim().match(/^https?:\/\/(?:www\.)?wikitree\.com\/wiki\/([^?#\s]+)/i);
+  if (!m) return '';
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return m[1];
+  }
+}
+
+/** The address of a WikiTree image file, from its name (the folders in the address come from the MD5 of the name). */
+export function imageUrl(file) {
+  const f = clean(file);
+  if (isUrl(f)) return f;
+  const name = f.replace(/^(File|Image):/i, '').replace(/ /g, '_');
+  if (!/\.(png|jpe?g|gif|webp)$/i.test(name)) return '';
+  const hash = md5(name);
+  return `${WIKI}/photo.php/${hash[0]}/${hash.slice(0, 2)}/${encodeURIComponent(name)}`;
+}
+
+/** "almost 2.3k", "more than 1.5k", "57": a profile count the way the posts say it, never rounded up without saying so. */
+export function countPhrase(count) {
+  const n = Number(String(count ?? '').replace(/[^\d]/g, ''));
+  if (!Number.isFinite(n) || n <= 0) return '';
+  if (n < 100) return String(n);
+  const rounded = n >= 1000 ? Math.round(n / 100) * 100 : Math.round(n / 50) * 50;
+  const label = n >= 1000 ? `${String(rounded / 1000)}k` : String(rounded);
+  if (n === rounded) return label;
+  return `${n < rounded ? 'almost' : 'more than'} ${label}`;
+}
+
+/** Fills {{blanks}}. {{name?}} drops its line when empty; a required blank left empty shows as [NAME] and is reported. */
+export function fillTemplate(template, slots) {
+  const missing = [];
+  const lines = [];
+  for (const line of String(template).split('\n')) {
+    let drop = false;
+    const out = line.replace(/\{\{(\w+)(\?)?\}\}/g, (_, name, optional) => {
+      const value = slots[name];
+      if (value != null && String(value).trim() !== '') return String(value);
+      if (optional) { drop = true; return ''; }
+      if (!missing.includes(name)) missing.push(name);
+      return `[${name.toUpperCase()}]`;
+    });
+    if (!drop) lines.push(out);
+  }
+  return { text: lines.join('\n'), missing };
+}
+
+/** [a](u), [b](u), and [c](u): the links to this week's posts, or the account page where no post link was given. */
+function socialList(kind, links, notes) {
+  const fallback = [];
+  const parts = [];
+  for (const s of SOCIAL) {
+    const given = clean(links[s.key]);
+    if (given && !isUrl(given)) notes.push(`The ${s.label} link is not a web address, so the account page was used instead.`);
+    if (!given && s.onlyFor && !s.onlyFor.includes(kind)) continue;
+    const url = (given && isUrl(given) ? given : s.account).replace(/\(/g, '%28').replace(/\)/g, '%29');
+    if (!given || !isUrl(given)) fallback.push(s.label);
+    parts.push(`[${s.label}](${url})`);
+  }
+  if (fallback.length === parts.length) notes.push("No links to this week's social posts were given, so each platform links to the WikiTree account page. Paste the post links in the form to link the posts themselves.");
+  else if (fallback.length) notes.push(`No link to this week's post on ${fallback.join(', ')}, so the post links to the WikiTree account page there.`);
+  return parts.length < 3 ? parts.join(' and ') : `${parts.slice(0, -1).join(', ')}, and ${parts.at(-1)}`;
+}
+
+const tagify = (s) => clean(s).toLowerCase().replace(/[^\p{L}\p{N}_ ]+/gu, '').replace(/ /g, '_');
+
+/**
+ * kind: 'ons' | 'ops' | 'projects' | 'cemeteries'. fields (all text, all optional except the name):
+ *   name, display (projects), profiles, started (ons), about, link, image, imageAlt, join, tags, social: { x, mastodon, ... }
+ * Returns { ok, title, titleLength, profileField, tags, body, image: { url, alt }, notes }.
+ */
+export function g2gPost(kind, fields = {}) {
+  const spec = SHOWCASES[kind];
+  const notes = [];
+  if (!spec) return { ok: false, notes: [`Unknown showcase: ${kind}.`] };
+  const name = clean(fields.name).replace(/_/g, ' ');
+  const display = clean(fields.display) || name;
+  const typedLink = clean(fields.link);
+  if (typedLink && !isUrl(typedLink)) notes.push('The page link is not a web address, so the standard page was used instead.');
+  const link = typedLink && isUrl(typedLink) ? typedLink.replace(/\(/g, '%28').replace(/\)/g, '%29') : '';
+
+  const slots = { projectUrl: spec.projectUrl };
+  let page = '';
+  if (kind === 'ons') {
+    page = pageFromUrl(link) || `Space:${underscored(name)}_Name_Study`;
+    const genealogy = `${WIKI}/genealogy/${encodeURIComponent(underscored(name).toUpperCase())}`;
+    const phrase = countPhrase(fields.profiles);
+    Object.assign(slots, {
+      surname: name,
+      studyUrl: link || wikiUrl(page),
+      startedSentence: clean(fields.started) ? `This study was started on WikiTree in ${clean(fields.started)}.` : '',
+      profilesSentence: phrase
+        ? `There are currently ${phrase} [${name} profiles](${genealogy}) on WikiTree!`
+        : `Browse the [${name} profiles](${genealogy}) on WikiTree.`,
+    });
+    if (!phrase) notes.push('No profile count was given, so the post says to browse the profiles without a number.');
+  } else if (kind === 'ops') {
+    page = pageFromUrl(link) || `Space:${underscored(name)}_One_Place_Study`;
+    Object.assign(slots, { place: name, studyUrl: link || wikiUrl(page) });
+  } else if (kind === 'projects') {
+    page = pageFromUrl(link) || `Project:${underscored(name)}`;
+    const join = clean(fields.join);
+    if (join && !isUrl(join)) notes.push('The project join post link is not a web address, so it was left out.');
+    slots.joinUrl = isUrl(join) ? join.replace(/\(/g, '%28').replace(/\)/g, '%29') : '';
+    Object.assign(slots, {
+      display,
+      studyUrl: link || wikiUrl(page),
+      joinLine: isUrl(join) ? `Say hello in the project's [G2G welcome post](${slots.joinUrl}).` : '',
+    });
+    if (!isUrl(join)) notes.push("No G2G join or welcome post for the project was given, so the post points to the project page only.");
+  } else {
+    page = pageFromUrl(link) || `Category:${underscored(name)}`;
+    const phrase = countPhrase(fields.profiles);
+    Object.assign(slots, {
+      name,
+      studyUrl: link || wikiUrl(page),
+      profilesSentence: phrase ? `There are currently ${phrase} profiles in this cemetery category.` : 'This cemetery category lists the people buried here.',
+    });
+    if (!phrase) notes.push('No profile count was given, so the post does not say how many profiles are in the category.');
+  }
+  if (kind !== 'projects') {
+    const join = clean(fields.join);
+    slots.joinUrl = join && isUrl(join) ? join.replace(/\(/g, '%28').replace(/\)/g, '%29') : spec.joinUrl;
+    if (join && !isUrl(join)) notes.push('The join post link is not a web address, so the standard one was used.');
+  }
+  slots.aboutLine = clean(fields.about);
+
+  const file = clean(fields.image) || spec.defaultImage;
+  const url = imageUrl(file);
+  if (!url) notes.push(file ? `"${file}" does not look like a WikiTree image file name (for example Steve_s_Tools-50.png), so the picture was left out.` : 'No picture: type the WikiTree image file name (for example DBAZ-66.png).');
+  const alt = clean(fields.imageAlt) || fillTemplate(spec.alt, { surname: name, place: name, display, name }).text;
+  slots.imageUrl = url;
+  slots.imageAlt = alt;
+  slots.socialList = socialList(kind, fields.social || {}, notes);
+
+  const body = fillTemplate(spec.body.split('\n').filter((l) => url || !l.startsWith('![')).join('\n'), slots);
+  let title = fillTemplate(spec.title, slots);
+  if (title.text.length > 60 && spec.titleShort) {
+    const short = fillTemplate(spec.titleShort, slots);
+    if (short.text.length < title.text.length) {
+      title = short;
+      notes.push(`The title was shortened to leave off the #${spec.series} hashtag, to fit the 60 characters search results show.`);
+    }
+  }
+  const missing = [...new Set([...body.missing, ...title.missing])];
+  if (missing.length) notes.unshift(`Still blank: ${missing.join(', ')}.`);
+  if (title.text.length > 60) notes.push(`The title is ${title.text.length} characters. Search results cut a title off at about 60, so shorten the name if you can.`);
+
+  // "New Zealand, England" (with a comma) is two tags; "new_zealand england" (no comma) is split at the spaces, as G2G does.
+  const typedTags = clean(fields.tags);
+  const extra = (typedTags.includes(',') ? typedTags.split(',') : typedTags.split(' ')).map(tagify).filter(Boolean);
+  const own = kind === 'ons' ? [tagify(name)] : [];
+  const tags = [...new Set([...spec.tags, ...own, ...extra].filter(Boolean))];
+  if (kind !== 'ons' && kind !== 'projects' && !extra.length) notes.push('Add the country or region as an extra tag (the earlier posts had one, such as new_zealand or england). Use underscores for spaces.');
+  if (kind === 'projects') notes.push('Tags for the Project Showcase are a best guess (projects, ambassadors, social_media, wikitree_love). Change them if the project has its own tag.');
+  if (kind === 'cemeteries') notes.push("The WikiTree ID/URL field is filled with the category. If G2G does not accept a category there, leave the field empty.");
+  notes.push('The picture comes from WikiTree by address. If it does not appear after you paste, use the editor\'s picture button with the address shown under "Picture".');
+
+  return {
+    ok: missing.length === 0 && Boolean(name),
+    title: title.text,
+    titleLength: title.text.length,
+    profileField: page,
+    tags,
+    body: body.text,
+    image: { url, alt, file },
+    notes: name ? notes : ['Type the name first.', ...notes],
+  };
+}
+
+/**
+ * Fills the forms from the week's picks made in the Showcase Picker (it keeps them in this browser; see js/app.js).
+ * saved: the forms as last kept; chosen: { kind: { 'YYYY-MM-DD': { id, title, g2g } } }; dates: { kind: 'YYYY-MM-DD' } for the week.
+ * A pick fills its form once. After that the leader's own edits are kept, until a different pick is made for that day.
+ * Returns { values, picks } where picks says which showcases had a pick this week.
+ */
+export function applyPicks(saved, chosen, dates) {
+  const values = {};
+  const picks = {};
+  for (const [kind, iso] of Object.entries(dates)) {
+    const mine = (saved && saved[kind]) || { social: {} };
+    const pick = ((chosen && chosen[kind]) || {})[iso];
+    if (!pick) { values[kind] = mine; continue; }
+    const key = `${iso}|${pick.id}`;
+    picks[kind] = { iso, title: pick.title, key };
+    if (mine.pickKey === key) { values[kind] = mine; continue; }
+    const id = String(pick.id || '').replace(/^custom:/, '');
+    const facts = pick.g2g && pick.g2g.name ? pick.g2g : { name: id || pick.title, ...(pick.title && pick.title !== id ? { display: pick.title } : {}) };
+    values[kind] = { social: {}, ...facts, pickKey: key };
+  }
+  return { values, picks };
+}

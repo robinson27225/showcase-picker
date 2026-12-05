@@ -6,8 +6,8 @@
 // Placeholder names come from the templates in the Social Scheduler (src/templates.ts) and, for the Cemetery
 // Showcase, from the "Fill from sheet" plan (CEMETERY, N, CATEGORY URL). If a template is renamed there, rename it here.
 
-const VERSION = '0.2.0';
-const RELEASED = '2026-12-04';
+const VERSION = '0.3.2';
+const RELEASED = '2026-12-05';
 
 // The web address of the deployed Apps Script backend (ends in /exec). Leave it empty to switch live refresh and saving picks off: the page then
 // shows the data in data/data.js. It is an address, not a secret.
@@ -908,11 +908,11 @@ const planKey = (changes) => JSON.stringify(changes.map((c) => (c.type === 'shee
 // writeplan) in ShowcasePicker.gs, which is the one file to paste into the Apps Script editor. Do not edit that file.
 //
 // What it does, and only this:
-//   action "ping"     checks the host code.
+//   action "ping"     checks the code.
 //   action "data"     returns the data the page uses, from a cache when it is under CACHE_SECONDS old.
 //   action "refresh"  reads the sheets and Trello again and returns the fresh data.
 //   action "pick"     with confirm false, says exactly what would be written; with confirm true, writes it.
-// Every action needs the host code. The code, the Trello key and the Trello token live in Script Properties
+// Every action needs the code. The code, the Trello key and the Trello token live in Script Properties
 // (Project Settings in the editor), never in this file and never in the page.
 
 var CONFIG = {
@@ -984,7 +984,7 @@ function handle(body) {
   }
 }
 
-// ------------------------------------------------------------------------------------------------------------ the host code
+// ------------------------------------------------------------------------------------------------------------ the code
 
 function safeEqual(a, b) {
   var x = String(a);
@@ -997,7 +997,7 @@ function safeEqual(a, b) {
 /** Returns a reply to send when the code is missing, wrong, or locked out; null when it is right. */
 function checkCode(code) {
   var expected = PropertiesService.getScriptProperties().getProperty('HOST_CODE');
-  if (!expected) return { ok: false, error: 'The host code has not been set in the script. Add HOST_CODE under Project Settings, Script Properties.' };
+  if (!expected) return { ok: false, error: 'The code has not been set in the script. Add HOST_CODE under Project Settings, Script Properties.' };
   var cache = CacheService.getScriptCache();
   var failures = Number(cache.get('failures') || 0);
   if (failures >= CONFIG.maxFailures) return { ok: false, error: 'Too many wrong codes. Wait ten minutes and try again.', locked: true };
@@ -1006,7 +1006,7 @@ function checkCode(code) {
     return null;
   }
   cache.put('failures', String(failures + 1), CONFIG.lockoutSeconds);
-  return { ok: false, error: 'That host code was not right.', badCode: true };
+  return { ok: false, error: 'That code was not right.', badCode: true };
 }
 
 // ------------------------------------------------------------------------------------------------------------ the data

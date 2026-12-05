@@ -1,0 +1,230 @@
+// The G2G post page: a short form for each showcase, the finished post shown as it will look, and a Copy button for each part
+// of the G2G "Ask a Question" form. It only makes text to copy. It never posts to G2G and never reads anything from WikiTree.
+// The wording comes from js/g2gtemplates.js. Styled like the Challenge Kit (robinson27225/challenge-kit), whose copy-as-formatted-text it follows.
+
+import { VERSION, RELEASED, WEEKDAYS } from './config.js';
+import { addDays, formatDate, normalizeDate, planningMonday, todayISO } from './dates.js';
+import { toHtml, toPlain, toElements } from './richtext.js';
+import { SHOWCASES, SOCIAL } from './g2gtemplates.js';
+import { applyPicks, g2gPost } from './g2g.js';
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const KINDS = ['ons', 'ops', 'projects', 'cemeteries'];
+const STORE = 'showcase-picker.g2g.v1';
+// Where the Showcase Picker keeps what was chosen (js/app.js, choiceKey). Both pages are on the same address, so this browser has it.
+const PICKS = 'showcase-picker.chosen.v1';
+
+const ABOUT_FIELD = { key: 'about', label: 'A sentence or two about it (optional)', area: true, help: 'In your own words, from its page. Left empty, the post has no description line.' };
+const linkField = (what, std) => ({ key: 'link', label: `${what} link (optional)`, ph: std, help: 'Only if it is not the standard address.' });
+const imageField = (def) => ({ key: 'image', label: 'WikiTree image file name', ph: def || 'DBAZ-66.png', help: def ? `Empty uses ${def}. Type a file name such as ${def} to use another picture.` : 'The file name from the project page or the Project Showcase tab.' });
+const TAGS_FIELD = { key: 'tags', label: 'Extra tags (optional)', ph: 'new_zealand', help: 'Country or region. Separate tags with commas (New Zealand, North Island) or use underscores and spaces (new_zealand north_island).' };
+const ALT_FIELD = { key: 'imageAlt', label: 'Picture description (optional)', help: 'Read aloud for people who cannot see the picture. Empty uses a standard description.' };
+
+const FIELDS = {
+  ons: [
+    { key: 'name', label: 'Surname', required: true, ph: 'MacFarlane' },
+    { key: 'profiles', label: 'Profiles on WikiTree (optional)', ph: '2287', help: 'The post says "almost" or "more than", rounded for you. Empty leaves the number out.' },
+    { key: 'started', label: 'Study started on WikiTree (optional)', ph: 'Oct 2018' },
+    ABOUT_FIELD, linkField('Name study page', 'Space:Surname_Name_Study'), imageField('Steve_s_Tools-50.png'), ALT_FIELD, TAGS_FIELD,
+  ],
+  ops: [
+    { key: 'name', label: 'Place, as on its Space page', required: true, ph: 'Tataraimaka, Taranaki' },
+    ABOUT_FIELD, linkField('Space page', 'Space:Place_One_Place_Study'), imageField('OPS_Images-4.png'), ALT_FIELD, TAGS_FIELD,
+  ],
+  projects: [
+    { key: 'name', label: 'Project name', required: true, ph: 'Puritan_Great_Migration', help: 'As in its page address (underscores are fine).' },
+    { key: 'display', label: 'Name as shown (optional)', ph: 'Puritan Great Migration' },
+    ABOUT_FIELD, linkField('Project page', 'Project:Name'), imageField(''), { key: 'join', label: "Project's G2G welcome or join post link (optional)", ph: 'https://www.wikitree.com/g2g/…' }, ALT_FIELD, TAGS_FIELD,
+  ],
+  cemeteries: [
+    { key: 'name', label: 'Cemetery category name', required: true, ph: 'Nightingale Cemetery, Godalming, Surrey' },
+    { key: 'profiles', label: 'Profiles in the category (optional)', ph: '1500' },
+    ABOUT_FIELD, linkField('Category', 'Category:Name'), imageField('Cemeterist_Project-1.png'), ALT_FIELD, TAGS_FIELD,
+  ],
+};
+
+// A leader can open the page with the form already filled in (the Showcase Picker does this): ?kind=ons&name=MacFarlane&profiles=2287
+const params = new URLSearchParams(location.search);
+const KEYS = ['name', 'display', 'profiles', 'started', 'about', 'link', 'image', 'imageAlt', 'join', 'tags'];
+
+function load() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch { saved = {}; }
+  let chosen = {};
+  try { chosen = JSON.parse(localStorage.getItem(PICKS) || '{}') || {}; } catch { chosen = {}; }
+  // The week being planned is the same one the picker shows: it rolls over on Thursday.
+  const today = normalizeDate(params.get('today')) || todayISO();
+  const monday = planningMonday(today);
+  const dates = Object.fromEntries(KINDS.map((k) => [k, addDays(monday, WEEKDAYS[k] - 1)]));
+  const merged = applyPicks(saved, chosen, dates);
+  const values = Object.fromEntries(KINDS.map((k) => [k, { social: {}, ...merged.values[k] }]));
+  const kind = KINDS.includes(params.get('kind')) ? params.get('kind') : '';
+  if (kind && params.get('name')) {
+    // A link from the picker is a fresh pick: start that showcase's form again from what the link carries.
+    values[kind] = { social: {}, pickKey: (merged.picks[kind] || {}).key };
+    for (const key of KEYS) if (params.get(key)) values[kind][key] = params.get(key);
+    for (const s of SOCIAL) if (params.get(s.key)) values[kind].social[s.key] = params.get(s.key);
+  }
+  // Open on the first showcase that has a pick, unless a link named one.
+  const firstPicked = KINDS.find((k) => merged.picks[k]) || '';
+  return { values, kind, picks: merged.picks, dates, firstPicked };
+}
+
+const start = load();
+const state = { tab: start.kind || start.firstPicked || 'ons', picks: start.picks, dates: start.dates, values: start.values, only: Boolean(start.kind) && params.get('only') === '1' };
+
+function save() {
+  try { localStorage.setItem(STORE, JSON.stringify(state.values)); } catch { /* the form still works until the page is closed */ }
+}
+
+// ----------------------------------------------------------------------------------------------------------- copying
+
+function flash(button) {
+  const label = button.dataset.label || button.textContent;
+  button.dataset.label = label;
+  button.textContent = 'Copied';
+  setTimeout(() => { button.textContent = label; }, 1500);
+}
+
+async function copyText(text, button) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const area = Object.assign(document.createElement('textarea'), { value: text });
+    area.style.cssText = 'position:fixed;opacity:0';
+    document.body.append(area);
+    area.select();
+    document.execCommand('copy');
+    area.remove();
+  }
+  flash(button);
+}
+
+/** Formatted text (what a WYSIWYG editor such as G2G keeps), with plain text as the fallback. */
+async function copyRich(html, plain, preview, button) {
+  try {
+    if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([plain], { type: 'text/plain' }) })]);
+      flash(button);
+      return;
+    }
+  } catch {
+    /* fall through to selecting the preview */
+  }
+  const range = document.createRange();
+  range.selectNodeContents(preview);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  document.execCommand('copy');
+  sel.removeAllRanges();
+  flash(button);
+}
+
+// ---------------------------------------------------------------------------------------------------------------- page
+
+function renderTabs() {
+  $('#Tabs').innerHTML = KINDS.map((k) => `<li class="nav-item" role="presentation"><button class="nav-link${k === state.tab ? ' active' : ''}" type="button" role="tab"
+    aria-selected="${k === state.tab}" data-tab="${k}">${escHtml(SHOWCASES[k].label)} (${escHtml(SHOWCASES[k].day)})${(state.values[k].name || '').trim() ? ' &#10003;' : ''}</button></li>`).join('');
+  $('#Tabs').hidden = state.only;
+}
+
+function fieldHtml(kind, f) {
+  const v = state.values[kind][f.key] || '';
+  const id = `F-${kind}-${f.key}`;
+  const control = f.area
+    ? `<textarea class="form-control" id="${id}" rows="3" data-f="${f.key}">${escHtml(v)}</textarea>`
+    : `<input class="form-control" id="${id}" type="text" autocomplete="off" data-f="${f.key}" value="${escHtml(v)}" placeholder="${escHtml(f.ph || '')}">`;
+  return `<div class="mb-3"><label class="form-label" for="${id}">${escHtml(f.label)}${f.required ? ' <span class="text-danger">*</span>' : ''}</label>${control}${f.help ? `<div class="form-text">${escHtml(f.help)}</div>` : ''}</div>`;
+}
+
+function renderForm(kind) {
+  const social = SOCIAL.filter((s) => !s.onlyFor || s.onlyFor.includes(kind)).map((s) => {
+    const id = `S-${kind}-${s.key}`;
+    return `<div class="mb-2"><label class="form-label" for="${id}">${escHtml(s.label)}</label><input class="form-control form-control-sm" id="${id}" type="text" autocomplete="off" data-s="${s.key}" value="${escHtml(state.values[kind].social[s.key] || '')}" placeholder="https://… (this week's post)"></div>`;
+  }).join('');
+  const pick = state.picks[kind];
+  const source = pick
+    ? `<p class="sp-muted">Filled in from the pick for ${escHtml(formatDate(pick.iso))} in the Showcase Picker. Change anything below.</p>`
+    : `<p class="sp-muted">No pick for ${escHtml(formatDate(state.dates[kind]))} was found in the Showcase Picker on this browser. Type the facts below, or choose one there first.</p>`;
+  $('#Form').innerHTML = `<h2 class="h5">${escHtml(SHOWCASES[kind].label)} showcase</h2>${source}
+    ${FIELDS[kind].map((f) => fieldHtml(kind, f)).join('')}
+    <details class="mb-3"><summary>Links to this week's social posts (optional)</summary>
+      <p class="sp-muted mt-2">Paste the address of each post. Where a link is left empty, the G2G post links to the WikiTree account on that platform.</p>${social}</details>
+    <button type="button" class="btn btn-outline-secondary btn-sm" data-clear="1">Clear this form</button>`;
+}
+
+const copyRow = (label, text, copy, extra = '') => `<div class="sp-copyrow"><div><div class="sp-copylabel">${escHtml(label)}${extra}</div><code class="sp-copytext">${escHtml(text) || '<span class="text-muted">(empty)</span>'}</code></div>
+  <button type="button" class="btn btn-secondary btn-sm" data-copy="${copy}"${text ? '' : ' disabled'}>Copy</button></div>`;
+
+let current = null; // the post last drawn, so the Copy buttons copy exactly what is on screen
+
+function renderOut() {
+  const kind = state.tab;
+  const post = g2gPost(kind, state.values[kind]);
+  current = post;
+  const out = $('#Out');
+  const hasName = Boolean((state.values[kind].name || '').trim());
+  if (!hasName) {
+    out.innerHTML = `<div class="status">Type the ${kind === 'ons' ? 'surname' : kind === 'ops' ? 'place' : kind === 'projects' ? 'project name' : 'cemetery category name'} to see the post.</div>`;
+    return;
+  }
+  const length = post.titleLength > 60 ? ` <span class="sp-badge gold">${post.titleLength} characters</span>` : ` <span class="sp-muted">(${post.titleLength} characters)</span>`;
+  out.innerHTML = `
+    <ol class="sp-steps">
+      <li>In G2G, choose <a href="https://www.wikitree.com/g2g/ask" target="_blank" rel="noopener">Ask a Question</a>. Category: <b>The Tree House</b>.</li>
+      <li>Copy each part below into the matching box. Paste the post into the editor with Ctrl+V (or Cmd+V).</li>
+    </ol>
+    <div class="box">${copyRow('The question in one sentence (title)', post.title, 'title', length)}</div>
+    <div class="box"><div class="sp-copyrow"><div class="sp-copylabel">More information for the question (the post)</div>
+      <button type="button" class="btn btn-primary btn-sm" data-copybody="1">Copy post (formatted)</button></div>
+      <div id="Preview" class="sp-preview"></div></div>
+    <div class="box">${copyRow('WikiTree ID/URL if this relates to a person or free-space profile', post.profileField, 'profile')}</div>
+    <div class="box">${copyRow('Surnames/Tags', post.tags.join(' '), 'tags')}</div>
+    <div class="box">${copyRow('Picture address (if the picture does not appear after pasting)', post.image.url, 'imageurl')}
+      <div class="mt-2">${copyRow('Picture description (alt text)', post.image.alt, 'alt')}</div></div>
+    <div class="box green"><h3>Check before posting</h3><ul class="mb-0">${post.notes.map((n) => `<li>${escHtml(n)}</li>`).join('')}</ul></div>`;
+  $('#Preview').replaceChildren(...toElements(post.body));
+}
+
+function renderAll() {
+  renderTabs();
+  renderForm(state.tab);
+  renderOut();
+}
+
+function onInput(event) {
+  const wasEmpty = !(state.values[state.tab].name || '').trim();
+  const kind = state.tab;
+  const el = event.target;
+  if (el.dataset.f) state.values[kind][el.dataset.f] = el.value;
+  else if (el.dataset.s) state.values[kind].social[el.dataset.s] = el.value;
+  else return;
+  save();
+  renderOut();
+  if (wasEmpty !== !(state.values[state.tab].name || '').trim()) renderTabs();
+}
+
+function onClick(event) {
+  const tab = event.target.closest('[data-tab]');
+  if (tab) { state.tab = tab.dataset.tab; renderAll(); return; }
+  if (event.target.closest('[data-clear]')) { state.values[state.tab] = { social: {}, pickKey: (state.picks[state.tab] || {}).key }; save(); renderAll(); return; }
+  if (!current) return;
+  const body = event.target.closest('[data-copybody]');
+  if (body) { copyRich(toHtml(current.body), toPlain(current.body), $('#Preview'), body); return; }
+  const copy = event.target.closest('[data-copy]');
+  if (!copy) return;
+  const text = { title: current.title, profile: current.profileField, tags: current.tags.join(' '), imageurl: current.image.url, alt: current.image.alt }[copy.dataset.copy];
+  if (text) copyText(text, copy);
+}
+
+function init() {
+  $('#Footer').innerHTML = `<p>G2G post page, Showcase Picker v${escHtml(VERSION)} (${escHtml(RELEASED)}) &middot; Created by <a href="https://www.wikitree.com/wiki/Robinson-27225">Robinson-27225</a> &middot;
+    This page only makes text to copy. It does not post to G2G or send anything anywhere.</p>`;
+  document.addEventListener('input', onInput);
+  document.addEventListener('click', onClick);
+  renderAll();
+}
+
+init();

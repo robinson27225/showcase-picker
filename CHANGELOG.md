@@ -4,6 +4,25 @@ Versions are `0.x` while the page is being tried out. The current version is sho
 `VERSION` and `RELEASED` in `js/config.js`, `version` in `package.json`, and add an entry here (a test checks they agree).
 Documentation-only changes (README) don't get a new version.
 
+## 0.3.2 (2026-12-05)
+- The login is called just "Code", not "Host code" (the leaders who use the page are not hosts). Only the words changed; the Script Property is still named `HOST_CODE`.
+- The G2G page footer no longer mentions the Challenge Kit.
+
+## 0.3.1 (2026-12-05)
+- **The G2G page opens with the week's picks.** `g2g.html` reads what was chosen in the Showcase Picker (kept in the same browser) for the week
+  being planned, fills each showcase's form from it (including the profile count, links, and image file name the pick carried), and opens on the
+  first showcase that has a pick. A tab shows a check mark when its form has a name. A pick fills its form once; the leader's own edits are kept
+  until a different pick is made for that day. Picks made before this version carry only the name, so choose them again to carry the extra facts.
+
+## 0.3.0 (2026-12-05)
+- **G2G showcase posts.** New page `g2g.html` writes the weekly G2G post for the One Name Studies, One Place Studies, Project, and Cemetery
+  showcases from a short form, and has a Copy button for each part of G2G's "Ask a Question" form (title, formatted post with picture,
+  WikiTree ID/URL, tags, picture address and description). The wording is in four templates written for search: the title names the
+  study, project, or cemetery, the first sentence says what it is and that WikiTree is free, headings describe each section, and the
+  picture has a description. Nothing is added that the leader did not supply. Leaders need no code. Requested for the leaders who write these posts.
+- **Make the G2G post** button on a chosen pick (and in the picks list) opens the page with the form filled in.
+- Cemetery showcase post focuses on the category (not a Space page) and uses the Cemeterist Project picture, project page, and G2G welcome post.
+
 ## 0.2.0 (2026-12-04)
 - **Copy wiki row.** A button on every tab (in the table, the banners, the values box, and the pick box) copies one table row for
   `Space:Social_Media_Posts`: the day, the subject cell for that showcase, and the standard empty link cells. **Copy the week's wiki rows**
@@ -37,7 +56,7 @@ First version (uploaded to the Apps server on 2026-12-04).
 - **Varying the One Place continent.** Each study shows its continent. The Trello due dates are the history, and when the week
   has no theme the page suggests the next-up study on the continent that has gone longest without one (looking back and forward).
   A card whose due date is the Wednesday is shown as already picked. Space links now come from the card description.
-- **Login and Refresh now.** A host code (one shared code, like the Prize Draw's) unlocks live data from the sheets and the Trello board through a
+- **Login and Refresh now.** A code (one shared code) unlocks live data from the sheets and the Trello board through a
   Google Apps Script backend (`apps-script/`). **Refresh now** reads them again and the page shows how old the data is. The code is kept in memory
   only. With the backend, the data files do not need to be uploaded, so the public page holds no schedule.
 - **Write a pick back.** After unlocking, a write button on the chosen pick shows exactly what will change and writes it only when confirmed:

@@ -15,7 +15,7 @@ test('apps-script/ShowcasePicker.gs is up to date with js/ and handlers.gs (run 
 
 const code = SECRETS.HOST_CODE;
 
-test('the host code: missing and wrong codes are refused, and eight wrong ones lock everyone out for a while', () => {
+test('the code: missing and wrong codes are refused, and eight wrong ones lock everyone out for a while', () => {
   const s = sandbox();
   assert.equal(s.post({ action: 'data' }).badCode, true);
   assert.equal(s.post({ action: 'data', code: 'nope' }).ok, false);
@@ -24,7 +24,7 @@ test('the host code: missing and wrong codes are refused, and eight wrong ones l
   assert.equal(s.post({ action: 'ping', code }).locked, true);
 });
 
-test('the host code: a right code works and clears the count of wrong ones', () => {
+test('the code: a right code works and clears the count of wrong ones', () => {
   const s = sandbox();
   for (let i = 0; i < 5; i++) s.post({ action: 'ping', code: 'nope' });
   assert.equal(s.post({ action: 'ping', code }).ok, true);
@@ -32,7 +32,7 @@ test('the host code: a right code works and clears the count of wrong ones', () 
   assert.equal(s.post({ action: 'ping', code }).ok, true);
 });
 
-test('no host code set in the script: says so instead of letting anyone in', () => {
+test('no code set in the script: says so instead of letting anyone in', () => {
   const s = sandbox({ props: { TRELLO_KEY: 'k', TRELLO_TOKEN: 't' } });
   const r = s.post({ action: 'data', code: '' });
   assert.equal(r.ok, false);
@@ -187,7 +187,7 @@ test('pick: a write is refused when the confirmation does not match what the she
   assert.equal(s.post(pickBody({ kind: 'ons', date: '2026-12-08', name: 'Van Orden', confirm: true })).ok, false, 'no confirmation fingerprint, no write');
 });
 
-test('pick: needs the host code, a known kind, and writes nothing for a date on the wrong weekday', () => {
+test('pick: needs the code, a known kind, and writes nothing for a date on the wrong weekday', () => {
   const s = sandbox();
   assert.equal(s.post({ action: 'pick', kind: 'ons', date: '2026-12-08', name: 'X', confirm: true }).ok, false);
   assert.match(s.post(pickBody({ kind: 'weddings', date: '2026-12-08', name: 'X' })).error, /Unknown kind/);

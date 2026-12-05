@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Joins the page's modules into one ordinary script, js/app.bundle.js, so index.html also opens by double-clicking it
+// Joins the page's modules into one ordinary script, js/app.bundle.js (and js/g2g.bundle.js for g2g.html), so the pages also open by double-clicking
 // (browsers refuse ES modules loaded from a file:// address). The modules stay the source; this file is generated, and a
 // test fails when it is out of date. Run `npm run bundle` after changing anything in js/.
 
@@ -10,9 +10,11 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // Dependency order: a file comes after everything it imports.
 const FILES = ['config.js', 'dates.js', 'regions.js', 'build.js', 'model.js', 'backend.js', 'app.js'];
+// The G2G post page (g2g.html) has its own bundle: it needs the templates and the rich-text copy, not the picker's data code.
+const G2G_FILES = ['config.js', 'dates.js', 'md5.js', 'richtext.js', 'g2gtemplates.js', 'g2g.js', 'g2gpage.js'];
 
-export function bundle() {
-  const parts = FILES.map((file) => {
+export function bundle(files = FILES) {
+  const parts = files.map((file) => {
     let src = readFileSync(join(root, 'js', file), 'utf8');
     src = src.replace(/^import\s[\s\S]*?\sfrom\s+['"][^'"]+['"];?[ \t]*\n/gm, '');
     src = src.replace(/^export\s+(async\s+function|function|const|let|class)\s/gm, '$1 ');
@@ -24,7 +26,10 @@ export function bundle() {
   return out;
 }
 
+export const bundleG2g = () => bundle(G2G_FILES);
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   writeFileSync(join(root, 'js', 'app.bundle.js'), bundle());
-  console.log('Wrote js/app.bundle.js');
+  writeFileSync(join(root, 'js', 'g2g.bundle.js'), bundleG2g());
+  console.log('Wrote js/app.bundle.js and js/g2g.bundle.js');
 }

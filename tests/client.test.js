@@ -7,7 +7,7 @@ test('backendAddress: the configured address, and a ?backend= address only when 
   assert.equal(backendAddress(configured, ''), configured);
   assert.equal(backendAddress(configured, '?backend=http://localhost:8766/exec'), 'http://localhost:8766/exec');
   assert.equal(backendAddress(configured, '?backend=http://127.0.0.1:9/exec'), 'http://127.0.0.1:9/exec');
-  assert.equal(backendAddress(configured, '?backend=https://evil.example/exec'), configured, 'a link from someone else cannot redirect the host code');
+  assert.equal(backendAddress(configured, '?backend=https://evil.example/exec'), configured, 'a link from someone else cannot redirect the code');
   assert.equal(backendAddress(configured, '?backend=http://localhost.evil.example/exec'), configured);
   assert.equal(backendAddress('', ''), '');
 });
