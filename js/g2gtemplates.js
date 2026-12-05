@@ -9,7 +9,7 @@
 //
 // Written for search as well as for people (see the wikitree-copywriter skill, craft-and-seo.md):
 //   * The title is 60 characters or fewer where the name allows, with the series name last so it reads like the old posts.
-//   * The first sentence names the study, project, or cemetery and says WikiTree is free.
+//   * The first sentence names the study, project, or cemetery. It does not explain what WikiTree is: the readers are G2G members.
 //   * Headings say what the section is; links use descriptive words; the picture has a description (alt text).
 //   * No numbers or claims the leader did not give: the profile count, start date, leaders, facts, and "about" line are optional blanks.
 //     The facts (earliest birth year, common birthplaces, profile count for a place) can be looked up on WikiTree+ by the page,
@@ -47,7 +47,7 @@ export const SHOWCASES = {
     alt: 'Graphic for the {{surname}} One Name Study showcase',
     body: `## {{surname}} One Name Study Showcase
 ![{{imageAlt}}]({{imageUrl}})
-The [{{surname}} Name Study]({{studyUrl}}) is this week's [One Name Study]({{projectUrl}}) showcase on WikiTree, the free family tree where genealogists collaborate. {{startedSentence?}}
+The [{{surname}} Name Study]({{studyUrl}}) is this week's [One Name Study]({{projectUrl}}) showcase on WikiTree. {{startedSentence?}}
 {{leaderLine?}}
 {{aboutLine?}}
 {{profilesSentence}}
@@ -72,7 +72,7 @@ Would you like to start a [One Name Study]({{projectUrl}})? Answer the [project 
     alt: 'Graphic for the {{place}} One Place Study showcase',
     body: `## {{place}} One Place Study Showcase
 ![{{imageAlt}}]({{imageUrl}})
-The [{{place}} One Place Study]({{studyUrl}}) is this week's [One Place Studies]({{projectUrl}}) showcase on WikiTree, the free family tree where genealogists collaborate. {{startedSentence?}}
+The [{{place}} One Place Study]({{studyUrl}}) is this week's [One Place Studies]({{projectUrl}}) showcase on WikiTree. {{startedSentence?}}
 {{leaderLine?}}
 {{aboutLine?}}
 {{placeFacts?}}
@@ -96,13 +96,14 @@ Would you like to begin a [study of a building, street, cemetery, or town]({{pro
     alt: '{{display}} Project image',
     body: `## {{display}} Project Showcase
 ![{{imageAlt}}]({{imageUrl}})
-The [{{display}} Project]({{studyUrl}}) is this week's Project Showcase on WikiTree, the free family tree where genealogists collaborate.
+The [{{display}} Project]({{studyUrl}}) is this week's Project Showcase on WikiTree.
+Taking part in a project is one of the best ways to get more from WikiTree. You work alongside members who know the place, the records, or the topic, so you can ask questions, share what you find, and solve problems together instead of on your own. A project gives your research a shared goal and connects you with members who care about the same ancestors and stories you do.
 {{aboutLine?}}
 Would you like to help? Visit the [{{display}} Project page]({{studyUrl}}) to see how to join. {{joinLine?}}
 ## Join the conversation
 Follow the Project Showcase on {{socialList}}.
 ## Find more projects
-WikiTree projects bring members together around a place, a topic, or a task. Browse them all on the [WikiTree Projects page]({{projectUrl}}).`,
+Projects bring members together around a place, a topic, or a task. Browse every project on the [WikiTree Projects page]({{projectUrl}}).`,
   },
 
   cemeteries: {
@@ -117,7 +118,8 @@ WikiTree projects bring members together around a place, a topic, or a task. Bro
     alt: "Cemeterist Project graphic for this week's Cemetery Showcase",
     body: `## Cemetery Showcase: {{name}}
 ![{{imageAlt}}]({{imageUrl}})
-This week's Cemetery Showcase features the [{{name}}]({{studyUrl}}) category on WikiTree, the free family tree where genealogists collaborate. The category is part of the work of the [Cemeterist Project]({{projectUrl}}), which documents the final resting places of our ancestors.
+This week's Cemetery Showcase features the [{{name}}]({{studyUrl}}) category on WikiTree. The category is part of the work of the [Cemeterist Project]({{projectUrl}}), which documents the final resting places of our ancestors.
+{{spaceLine?}}
 {{aboutLine?}}
 {{profilesSentence}} Are you related or connected to anyone buried here? Browse the [category]({{studyUrl}}) to see who you might find.
 ## Join the conversation

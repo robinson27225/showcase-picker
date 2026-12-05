@@ -64,7 +64,7 @@ test('ONS post: title, fields, tags, body, and the real project and join links',
   assert.deepEqual(p.tags, ['one_name_studies', 'ambassadors', 'social_media', 'wikitree_love', 'cousin_bait', 'macfarlane']);
   assert.equal(p.image.url, 'https://www.wikitree.com/photo.php/8/83/Steve_s_Tools-50.png');
   assert.match(p.body, /^## MacFarlane One Name Study Showcase\n!\[Graphic for the MacFarlane One Name Study showcase\]\(https:\/\/www\.wikitree\.com\/photo\.php\/8\/83\/Steve_s_Tools-50\.png\)/);
-  assert.match(p.body, /is this week's \[One Name Study\]\(https:\/\/www\.wikitree\.com\/wiki\/Project:One_Name_Study\) showcase on WikiTree, the free family tree/);
+  assert.match(p.body, /is this week's \[One Name Study\]\(https:\/\/www\.wikitree\.com\/wiki\/Project:One_Name_Study\) showcase on WikiTree\./);
   assert.match(p.body, /This study was started on WikiTree in Oct 2018\./);
   assert.match(p.body, /There are currently almost 2\.3k \[MacFarlane profiles\]\(https:\/\/www\.wikitree\.com\/genealogy\/MACFARLANE\) on WikiTree!/);
   assert.match(p.body, /\[project join post\]\(https:\/\/www\.wikitree\.com\/g2g\/1518087\)/);
@@ -107,7 +107,8 @@ test('OPS post uses the leader\'s own picture, link, and description', () => {
 test('Project post: display name, project page, join post, and no invented description', () => {
   const p = g2gPost('projects', { name: 'Puritan_Great_Migration', display: 'Puritan Great Migration', image: 'PGM-1.png', join: 'https://www.wikitree.com/g2g/123456' });
   assert.equal(p.title, 'Puritan Great Migration Project Showcase: Join Us on WikiTree'.length > 60 ? 'Puritan Great Migration Project Showcase' : 'Puritan Great Migration Project Showcase: Join Us on WikiTree');
-  assert.equal(p.profileField, 'Project:Puritan_Great_Migration');
+  assert.equal(p.profileField, '', 'G2G does not accept a project page in the ID/URL box');
+  assert.ok(p.notes.some((n) => n.includes('Leave the WikiTree ID/URL box empty')));
   assert.match(p.body, /\[Puritan Great Migration Project\]\(https:\/\/www\.wikitree\.com\/wiki\/Project:Puritan_Great_Migration\)/);
   assert.match(p.body, /Say hello in the project's \[G2G welcome post\]\(https:\/\/www\.wikitree\.com\/g2g\/123456\)\./);
   assert.doesNotMatch(p.body, /\{\{/);
@@ -121,7 +122,8 @@ test('Project post: display name, project page, join post, and no invented descr
 test('Cemetery post: focused on the category, uses the Cemeterist image, project, and welcome post', () => {
   const p = g2gPost('cemeteries', { name: 'Nightingale_Cemetery,_Godalming,_Surrey', profiles: '1480', tags: 'england' });
   assert.equal(p.title, 'Cemetery Showcase: Nightingale Cemetery, Godalming, Surrey');
-  assert.equal(p.profileField, 'Category:Nightingale_Cemetery,_Godalming,_Surrey');
+  assert.equal(p.profileField, '', 'G2G does not accept a category in the ID/URL box, and no Space page was given');
+  assert.ok(p.notes.some((n) => n.includes('Leave the WikiTree ID/URL box empty')));
   assert.equal(p.image.url, 'https://www.wikitree.com/photo.php/c/cc/Cemeterist_Project-1.png');
   assert.match(p.body, /features the \[Nightingale Cemetery, Godalming, Surrey\]\(https:\/\/www\.wikitree\.com\/wiki\/Category:Nightingale_Cemetery,_Godalming,_Surrey\) category/);
   assert.match(p.body, /\[Cemeterist Project\]\(https:\/\/www\.wikitree\.com\/wiki\/Project:Cemeterist\)/);
@@ -157,7 +159,8 @@ test('the posts follow the house rules: no em dashes, no holidays, no Zoom links
     assert.doesNotMatch(text, /zoom\.us|christmas|easter|thanksgiving|halloween/i);
     assert.doesNotMatch(text, /\{\{|\}\}|\[[A-Z_]{3,}\]/, 'no blanks left over');
     for (const m of text.matchAll(/https?:\/\/(?:[a-z]+\.)?wikitree\.com/g)) assert.equal(m[0].includes('www.'), true, m[0]);
-    assert.match(p.body, /the free family tree/, 'says WikiTree is free in the first paragraph');
+    // G2G readers are members already, so no post explains what WikiTree is (Azure, 5 December 2026).
+    assert.doesNotMatch(p.body, /free family tree/);
     assert.ok(p.titleLength <= 62, p.title);
   }
 });

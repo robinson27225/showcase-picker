@@ -7,7 +7,7 @@
 // Placeholder names come from the templates in the Social Scheduler (src/templates.ts) and, for the Cemetery
 // Showcase, from the "Fill from sheet" plan (CEMETERY, N, CATEGORY URL). If a template is renamed there, rename it here.
 
-const VERSION = '0.4.2';
+const VERSION = '0.5.1';
 const RELEASED = '2026-12-05';
 
 // The web address of the deployed Apps Script backend (ends in /exec). Leave it empty to switch live refresh and saving picks off: the page then
@@ -431,7 +431,7 @@ function toElements(source, doc = document) {
 //
 // Written for search as well as for people (see the wikitree-copywriter skill, craft-and-seo.md):
 //   * The title is 60 characters or fewer where the name allows, with the series name last so it reads like the old posts.
-//   * The first sentence names the study, project, or cemetery and says WikiTree is free.
+//   * The first sentence names the study, project, or cemetery. It does not explain what WikiTree is: the readers are G2G members.
 //   * Headings say what the section is; links use descriptive words; the picture has a description (alt text).
 //   * No numbers or claims the leader did not give: the profile count, start date, leaders, facts, and "about" line are optional blanks.
 //     The facts (earliest birth year, common birthplaces, profile count for a place) can be looked up on WikiTree+ by the page,
@@ -469,7 +469,7 @@ const SHOWCASES = {
     alt: 'Graphic for the {{surname}} One Name Study showcase',
     body: `## {{surname}} One Name Study Showcase
 ![{{imageAlt}}]({{imageUrl}})
-The [{{surname}} Name Study]({{studyUrl}}) is this week's [One Name Study]({{projectUrl}}) showcase on WikiTree, the free family tree where genealogists collaborate. {{startedSentence?}}
+The [{{surname}} Name Study]({{studyUrl}}) is this week's [One Name Study]({{projectUrl}}) showcase on WikiTree. {{startedSentence?}}
 {{leaderLine?}}
 {{aboutLine?}}
 {{profilesSentence}}
@@ -494,7 +494,7 @@ Would you like to start a [One Name Study]({{projectUrl}})? Answer the [project 
     alt: 'Graphic for the {{place}} One Place Study showcase',
     body: `## {{place}} One Place Study Showcase
 ![{{imageAlt}}]({{imageUrl}})
-The [{{place}} One Place Study]({{studyUrl}}) is this week's [One Place Studies]({{projectUrl}}) showcase on WikiTree, the free family tree where genealogists collaborate. {{startedSentence?}}
+The [{{place}} One Place Study]({{studyUrl}}) is this week's [One Place Studies]({{projectUrl}}) showcase on WikiTree. {{startedSentence?}}
 {{leaderLine?}}
 {{aboutLine?}}
 {{placeFacts?}}
@@ -518,13 +518,14 @@ Would you like to begin a [study of a building, street, cemetery, or town]({{pro
     alt: '{{display}} Project image',
     body: `## {{display}} Project Showcase
 ![{{imageAlt}}]({{imageUrl}})
-The [{{display}} Project]({{studyUrl}}) is this week's Project Showcase on WikiTree, the free family tree where genealogists collaborate.
+The [{{display}} Project]({{studyUrl}}) is this week's Project Showcase on WikiTree.
+Taking part in a project is one of the best ways to get more from WikiTree. You work alongside members who know the place, the records, or the topic, so you can ask questions, share what you find, and solve problems together instead of on your own. A project gives your research a shared goal and connects you with members who care about the same ancestors and stories you do.
 {{aboutLine?}}
 Would you like to help? Visit the [{{display}} Project page]({{studyUrl}}) to see how to join. {{joinLine?}}
 ## Join the conversation
 Follow the Project Showcase on {{socialList}}.
 ## Find more projects
-WikiTree projects bring members together around a place, a topic, or a task. Browse them all on the [WikiTree Projects page]({{projectUrl}}).`,
+Projects bring members together around a place, a topic, or a task. Browse every project on the [WikiTree Projects page]({{projectUrl}}).`,
   },
 
   cemeteries: {
@@ -539,7 +540,8 @@ WikiTree projects bring members together around a place, a topic, or a task. Bro
     alt: "Cemeterist Project graphic for this week's Cemetery Showcase",
     body: `## Cemetery Showcase: {{name}}
 ![{{imageAlt}}]({{imageUrl}})
-This week's Cemetery Showcase features the [{{name}}]({{studyUrl}}) category on WikiTree, the free family tree where genealogists collaborate. The category is part of the work of the [Cemeterist Project]({{projectUrl}}), which documents the final resting places of our ancestors.
+This week's Cemetery Showcase features the [{{name}}]({{studyUrl}}) category on WikiTree. The category is part of the work of the [Cemeterist Project]({{projectUrl}}), which documents the final resting places of our ancestors.
+{{spaceLine?}}
 {{aboutLine?}}
 {{profilesSentence}} Are you related or connected to anyone buried here? Browse the [category]({{studyUrl}}) to see who you might find.
 ## Join the conversation
@@ -672,6 +674,7 @@ function g2gPost(kind, fields = {}) {
 
   const slots = { projectUrl: spec.projectUrl };
   let page = '';
+  let cemeterySpace = ''; // the cemetery's own Space page, for G2G's ID/URL box (a category does not work there)
   if (kind === 'ons') {
     page = pageFromUrl(link) || `Space:${underscored(name)}_Name_Study`;
     const genealogy = `${WIKI}/genealogy/${encodeURIComponent(underscored(name).toUpperCase())}`;
@@ -724,8 +727,15 @@ function g2gPost(kind, fields = {}) {
   } else {
     page = pageFromUrl(link) || `Category:${underscored(name)}`;
     const phrase = countPhrase(fields.profiles);
+    // The cemetery's own Space page, when it has one: typed as Space:Name, as the name alone, or as a WikiTree address.
+    const rawSpace = pageFromUrl(fields.spacePage) || clean(fields.spacePage);
+    const spacePage = rawSpace ? (/^Space:/i.test(rawSpace) ? rawSpace : `Space:${rawSpace}`) : '';
+    if (rawSpace && /^(Category|Project|Help|Special):/i.test(rawSpace)) notes.push(`"${rawSpace}" is not a Space page, so the cemetery's Space page was left out.`);
+    const spaceOk = Boolean(spacePage) && !/^(Category|Project|Help|Special):/i.test(rawSpace);
+    if (spaceOk) cemeterySpace = spacePage.replace(/ /g, '_');
     Object.assign(slots, {
       name,
+      spaceLine: spaceOk ? `The cemetery also has its own [Space page](${wikiUrl(spacePage.replace(/ /g, '_'))}).` : '',
       studyUrl: link || wikiUrl(page),
       profilesSentence: phrase ? `There are currently ${phrase} profiles in this cemetery category.` : 'This cemetery category lists the people buried here.',
     });
@@ -766,14 +776,16 @@ function g2gPost(kind, fields = {}) {
   const tags = [...new Set([...spec.tags, ...own, ...extra].filter(Boolean))];
   if (kind !== 'ons' && kind !== 'projects' && !extra.length) notes.push('Add the country or region as an extra tag (the earlier posts had one, such as new_zealand or england). Use underscores for spaces.');
   if (kind === 'projects') notes.push('Tags for the Project Showcase are a best guess (projects, ambassadors, social_media, wikitree_love). Change them if the project has its own tag.');
-  if (kind === 'cemeteries') notes.push("The WikiTree ID/URL field is filled with the category. If G2G does not accept a category there, leave the field empty.");
+  if (kind === 'cemeteries') notes.push(cemeterySpace ? "The WikiTree ID/URL box gets the cemetery's Space page. G2G does not accept the category there (tested with Mount Pleasant Cemetery)." : 'Leave the WikiTree ID/URL box empty: G2G does not accept a category there (tested with Mount Pleasant Cemetery), and no Space page for the cemetery was given.');
+  if (kind === 'projects') notes.push('Leave the WikiTree ID/URL box empty: G2G does not accept a project page there.');
   notes.push('The picture comes from WikiTree by address. If it does not appear after you paste, use the editor\'s picture button with the address shown under "Picture".');
 
   return {
     ok: missing.length === 0 && Boolean(name),
     title: title.text,
     titleLength: title.text.length,
-    profileField: page,
+    // G2G's ID/URL box takes a person or free-space page. It rejects a category, so a project post leaves it empty, and a cemetery post gives the cemetery's Space page if it has one (else empty).
+    profileField: kind === 'projects' ? '' : kind === 'cemeteries' ? cemeterySpace : page,
     tags,
     body: body.text,
     image: { url, alt, file },
@@ -948,6 +960,53 @@ async function lookupCoordinators(surname, fetchFn = (...args) => fetch(...args)
   }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------
+// A cemetery category: how many profiles are in it, and the cemetery's own Space page if its category info box names one.
+// Both come from WikiTree+'s category search (WTCatSearch), which reads the CategoryInfoBox of each category.
+
+const CATS = 'https://plus.wikitree.com/function/WTCatSearch/ShowcasePicker.json';
+
+/** A category name in one form for comparing: "Fairmont Cemetery, Raton" and "Fairmont_Cemetery,_Raton" are the same. */
+function categoryKey(name) {
+  return String(name || '').replace(/^Category:/i, '').trim().replace(/[\s_]+/g, '_').toLowerCase();
+}
+
+async function catSearch(name, details, fetchFn) {
+  const words = String(name || '').replace(/^Category:/i, '').replace(/[_,]/g, ' ').replace(/\s+/g, ' ').trim();
+  const res = await fetchFn(`${CATS}?Query=${encodeURIComponent(words)}${details ? `&Details=${details}` : ''}`);
+  if (!res.ok) throw new Error('not ok');
+  const json = await res.json();
+  const list = json && json.response && json.response.categories;
+  if (!Array.isArray(list)) throw new Error('no list');
+  const key = categoryKey(name);
+  return list.find((c) => categoryKey(c.Name) === key) || null;
+}
+
+/**
+ * Looks a cemetery category up on WikiTree+. Always resolves to
+ * { ok, found, profiles, subcategories, spacePage, error }: found is false when no category has exactly that name.
+ */
+async function lookupCategory(name, fetchFn = (...args) => fetch(...args)) {
+  if (!String(name || '').trim()) return { ok: false, error: 'Type the category name first.' };
+  const failed = { ok: false, error: 'WikiTree+ did not answer. Type the facts in by hand, or try again in a minute.' };
+  try {
+    const stats = await catSearch(name, '', fetchFn);
+    if (!stats) return { ok: true, found: false, profiles: null, subcategories: 0, spacePage: '' };
+    const links = await catSearch(name, 'Cemetery-L', fetchFn);
+    const profiles = Number(stats['Profiles Num']);
+    const space = String((links && links.spacepage) || '').trim().replace(/^Space:/i, '');
+    return {
+      ok: true,
+      found: true,
+      profiles: Number.isFinite(profiles) ? profiles : null,
+      subcategories: Number(stats['SubCategories Num']) || 0,
+      spacePage: space ? `Space:${space.replace(/\s+/g, '_')}` : '',
+    };
+  } catch {
+    return failed;
+  }
+}
+
 // ---- js/g2gpage.js
 // The G2G post page: a short form for each showcase, the finished post shown as it will look, and a Copy button for each part
 // of the G2G "Ask a Question" form. It only makes text to copy. It never posts to G2G and never reads anything from WikiTree.
@@ -997,14 +1056,16 @@ const FIELDS = {
   ],
   cemeteries: [
     { key: 'name', label: 'Cemetery category name', required: true, ph: 'Nightingale Cemetery, Godalming, Surrey' },
-    { key: 'profiles', label: 'Profiles in the category (optional)', ph: '1500' },
+    { lookup: true },
+    { key: 'profiles', label: 'Profiles in the category (optional)', ph: '1500', help: 'The post says "almost" or "more than", rounded for you. The Look up button fills this in.' },
+    { key: 'spacePage', label: "The cemetery's own Space page (optional)", ph: 'Space:Fairmont_Cemetery_Raton_NM_USA', help: 'If the cemetery has one, the post links it. The Look up button fills this in when the category names a Space page.' },
     ABOUT_FIELD, linkField('Category', 'Category:Name'), imageField('Cemeterist_Project-1.png'), ALT_FIELD, TAGS_FIELD,
   ],
 };
 
 // A leader can open the page with the form already filled in (the Showcase Picker does this): ?kind=ons&name=MacFarlane&profiles=2287
 const params = new URLSearchParams(location.search);
-const KEYS = ['name', 'display', 'profiles', 'started', 'leaders', 'earliest', 'countries', 'about', 'link', 'image', 'imageAlt', 'join', 'tags'];
+const KEYS = ['name', 'display', 'spacePage', 'profiles', 'started', 'leaders', 'earliest', 'countries', 'about', 'link', 'image', 'imageAlt', 'join', 'tags'];
 
 function load() {
   let saved = {};
@@ -1089,7 +1150,7 @@ function renderTabs() {
 }
 
 function lookupHtml(kind) {
-  const what = kind === 'ons' ? 'surname' : 'place';
+  const what = kind === 'ons' ? 'surname' : kind === 'cemeteries' ? 'cemetery category' : 'place';
   const st = lookups[kind] || {};
   const name = (state.values[kind].name || '').trim();
   return `<div class="mb-3 sp-lookup"><button type="button" class="btn btn-outline-primary btn-sm" data-lookup="1"${name && !st.busy ? '' : ' disabled'}>${st.busy ? 'Looking up…' : 'Look up facts on WikiTree+'}</button>
@@ -1127,12 +1188,37 @@ const copyRow = (label, text, copy, extra = '') => `<div class="sp-copyrow"><div
 
 const lookups = {}; // per showcase: { busy, message } for the WikiTree+ look-up
 
+/** A cemetery: the profile count in the category and the cemetery's own Space page, when the category names one. */
+async function runCategoryLookup(name) {
+  const v = state.values.cemeteries;
+  const r = await lookupCategory(name);
+  let message;
+  if (!r.ok) message = r.error;
+  else if (!r.found) message = `WikiTree+ has no category named exactly "${name}". Check the spelling (as on the category page), or type the facts in by hand.`;
+  else {
+    const bits = [];
+    if (r.profiles != null) {
+      if (!String(v.profiles || '').trim()) { v.profiles = String(r.profiles); bits.push(`${r.profiles.toLocaleString('en-US')} profiles in the category (filled in)`); }
+      else bits.push(`${r.profiles.toLocaleString('en-US')} profiles in the category (the count above was kept as it was)`);
+    }
+    if (r.spacePage) {
+      if (!String(v.spacePage || '').trim()) { v.spacePage = r.spacePage; bits.push(`its Space page is ${r.spacePage}`); }
+      else bits.push(`its category names the Space page ${r.spacePage} (the Space page above was kept)`);
+    } else bits.push("the category names no Space page of its own");
+    message = `Found: ${bits.join('; ')}. Check them before posting.${r.subcategories ? ` The category has ${r.subcategories} subcategories, and the count is for the category itself.` : ''}`;
+  }
+  lookups.cemeteries = { busy: false, message };
+  save();
+  if (state.tab === 'cemeteries') renderAll();
+}
+
 /** Fills the form from WikiTree+: earliest birth year, common countries (surname), profile count (place). The leader checks them. */
 async function runLookup(kind) {
   const name = (state.values[kind].name || '').trim();
   if (!name || (lookups[kind] || {}).busy) return;
   lookups[kind] = { busy: true, message: 'Asking WikiTree+ (one search, this can take a few seconds)…' };
   if (state.tab === kind) renderForm(kind);
+  if (kind === 'cemeteries') { await runCategoryLookup(name); return; }
   const r = await lookupFacts(kind, name);
   const v = state.values[kind];
   let message;
@@ -1188,7 +1274,7 @@ function renderOut() {
     <div class="box"><div class="sp-copyrow"><div class="sp-copylabel">More information for the question (the post)</div>
       <button type="button" class="btn btn-primary btn-sm" data-copybody="1">Copy post (formatted)</button></div>
       <div id="Preview" class="sp-preview"></div></div>
-    <div class="box">${copyRow('WikiTree ID/URL if this relates to a person or free-space profile', post.profileField, 'profile')}</div>
+    <div class="box">${copyRow(kind === 'projects' ? 'WikiTree ID/URL: leave this box empty for a project (G2G does not accept a project page)' : kind === 'cemeteries' ? (post.profileField ? "WikiTree ID/URL: the cemetery's Space page (G2G does not accept the category)" : 'WikiTree ID/URL: leave this box empty (G2G does not accept a category, and no Space page was given)') : 'WikiTree ID/URL if this relates to a person or free-space profile', post.profileField, 'profile')}</div>
     <div class="box">${copyRow('Surnames/Tags', post.tags.join(' '), 'tags')}</div>
     <div class="box">${copyRow('Picture address (if the picture does not appear after pasting)', post.image.url, 'imageurl')}
       <div class="mt-2">${copyRow('Picture description (alt text)', post.image.alt, 'alt')}</div></div>

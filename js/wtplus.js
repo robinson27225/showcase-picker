@@ -140,3 +140,50 @@ export async function lookupCoordinators(surname, fetchFn = (...args) => fetch(.
     return { ok: false, coordinators: [], error: 'WikiTree did not answer for the coordinator. Type the leaders in by hand.' };
   }
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// A cemetery category: how many profiles are in it, and the cemetery's own Space page if its category info box names one.
+// Both come from WikiTree+'s category search (WTCatSearch), which reads the CategoryInfoBox of each category.
+
+const CATS = 'https://plus.wikitree.com/function/WTCatSearch/ShowcasePicker.json';
+
+/** A category name in one form for comparing: "Fairmont Cemetery, Raton" and "Fairmont_Cemetery,_Raton" are the same. */
+export function categoryKey(name) {
+  return String(name || '').replace(/^Category:/i, '').trim().replace(/[\s_]+/g, '_').toLowerCase();
+}
+
+async function catSearch(name, details, fetchFn) {
+  const words = String(name || '').replace(/^Category:/i, '').replace(/[_,]/g, ' ').replace(/\s+/g, ' ').trim();
+  const res = await fetchFn(`${CATS}?Query=${encodeURIComponent(words)}${details ? `&Details=${details}` : ''}`);
+  if (!res.ok) throw new Error('not ok');
+  const json = await res.json();
+  const list = json && json.response && json.response.categories;
+  if (!Array.isArray(list)) throw new Error('no list');
+  const key = categoryKey(name);
+  return list.find((c) => categoryKey(c.Name) === key) || null;
+}
+
+/**
+ * Looks a cemetery category up on WikiTree+. Always resolves to
+ * { ok, found, profiles, subcategories, spacePage, error }: found is false when no category has exactly that name.
+ */
+export async function lookupCategory(name, fetchFn = (...args) => fetch(...args)) {
+  if (!String(name || '').trim()) return { ok: false, error: 'Type the category name first.' };
+  const failed = { ok: false, error: 'WikiTree+ did not answer. Type the facts in by hand, or try again in a minute.' };
+  try {
+    const stats = await catSearch(name, '', fetchFn);
+    if (!stats) return { ok: true, found: false, profiles: null, subcategories: 0, spacePage: '' };
+    const links = await catSearch(name, 'Cemetery-L', fetchFn);
+    const profiles = Number(stats['Profiles Num']);
+    const space = String((links && links.spacepage) || '').trim().replace(/^Space:/i, '');
+    return {
+      ok: true,
+      found: true,
+      profiles: Number.isFinite(profiles) ? profiles : null,
+      subcategories: Number(stats['SubCategories Num']) || 0,
+      spacePage: space ? `Space:${space.replace(/\s+/g, '_')}` : '',
+    };
+  } catch {
+    return failed;
+  }
+}

@@ -98,8 +98,8 @@ test('OPS post: start date, leaders, and place facts', () => {
 });
 
 test('the study intro sentence stays when there is no start date (ONS, OPS, and the project join line)', () => {
-  assert.match(g2gPost('ons', { name: 'MacFarlane' }).body, /is this week's \[One Name Study\]\(.*\) showcase on WikiTree, the free family tree/);
-  assert.match(g2gPost('ops', { name: 'Perth, Ontario' }).body, /showcase on WikiTree, the free family tree/);
+  assert.match(g2gPost('ons', { name: 'MacFarlane' }).body, /is this week's \[One Name Study\]\(.*\) showcase on WikiTree\./);
+  assert.match(g2gPost('ops', { name: 'Perth, Ontario' }).body, /showcase on WikiTree\./);
   assert.match(g2gPost('projects', { name: 'Cemeterist', display: 'Cemeterist' }).body, /to see how to join\./);
 });
 
@@ -128,4 +128,42 @@ test('lookupCoordinators asks for the upper-case surname page and never throws',
   assert.ok(urls[1].endsWith('/MAC_FARLANE'));
   for (const f of [async () => { throw new Error('x'); }, async () => ({ ok: false, status: 404 })]) assert.equal((await lookupCoordinators('Dew', f)).ok, false);
   assert.equal((await lookupCoordinators('', async () => assert.fail('no request'))).ok, false);
+});
+
+import { categoryKey, lookupCategory } from '../js/wtplus.js';
+
+test('categoryKey compares names however they are spelled', () => {
+  assert.equal(categoryKey('Fairmont Cemetery, Raton, New Mexico'), categoryKey('Category:Fairmont_Cemetery,_Raton,_New_Mexico'));
+});
+
+const catFetch = (rows, links) => async (url) => ({ ok: true, json: async () => ({ response: { categories: url.includes('Details=Cemetery-L') ? links : rows } }) });
+
+test('lookupCategory: the exact category gives its profile count and Space page', async () => {
+  const rows = [{ Name: 'Other_Cemetery,_Raton,_New_Mexico', 'Profiles Num': 9 }, { Name: 'Fairmont_Cemetery,_Raton,_New_Mexico', 'Profiles Num': 3094, 'SubCategories Num': 0 }];
+  const links = [{ Name: 'Fairmont_Cemetery,_Raton,_New_Mexico', spacepage: 'Fairmont_Cemetery_Raton_NM_USA' }];
+  const r = await lookupCategory('Fairmont Cemetery, Raton, New Mexico', catFetch(rows, links));
+  assert.deepEqual(r, { ok: true, found: true, profiles: 3094, subcategories: 0, spacePage: 'Space:Fairmont_Cemetery_Raton_NM_USA' });
+  const none = await lookupCategory('Fairmont Cemetery, Raton, New Mexico', catFetch(rows, [{ Name: 'Fairmont_Cemetery,_Raton,_New_Mexico', spacepage: '' }]));
+  assert.equal(none.spacePage, '');
+});
+
+test('lookupCategory: a name nobody has, and failures, are plain results', async () => {
+  assert.equal((await lookupCategory('Nowhere Cemetery', catFetch([], []))).found, false);
+  assert.equal((await lookupCategory('X', async () => { throw new Error('offline'); })).ok, false);
+  assert.equal((await lookupCategory('X', async () => ({ ok: true, json: async () => ({}) }))).ok, false);
+  assert.equal((await lookupCategory('', async () => assert.fail('no request'))).ok, false);
+});
+
+test('Cemetery post: the Space page is linked when given, in any of the three spellings, and a non-Space page is refused', () => {
+  const base = { name: 'Fairmont Cemetery, Raton, New Mexico' };
+  assert.ok(!g2gPost('cemeteries', base).body.includes('Space page'));
+  assert.equal(g2gPost('cemeteries', base).profileField, '');
+  for (const sp of ['Space:Fairmont_Cemetery_Raton_NM_USA', 'Fairmont Cemetery Raton NM USA', 'https://www.wikitree.com/wiki/Space:Fairmont%20Cemetery%20Raton%20NM%20USA']) {
+    assert.match(g2gPost('cemeteries', { ...base, spacePage: sp }).body, /The cemetery also has its own \[Space page\]\(https:\/\/www\.wikitree\.com\/wiki\/Space:Fairmont_Cemetery_Raton_NM_USA\)\./, sp);
+  }
+  assert.equal(g2gPost('cemeteries', { ...base, spacePage: 'Fairmont Cemetery Raton NM USA' }).profileField, 'Space:Fairmont_Cemetery_Raton_NM_USA', 'the Space page goes in the ID/URL box');
+  const bad = g2gPost('cemeteries', { ...base, spacePage: 'Category:Something' });
+  assert.equal(bad.profileField, '');
+  assert.ok(!bad.body.includes('Space page'));
+  assert.ok(bad.notes.some((n) => n.includes('is not a Space page')));
 });

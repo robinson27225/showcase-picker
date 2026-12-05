@@ -122,6 +122,7 @@ export function g2gPost(kind, fields = {}) {
 
   const slots = { projectUrl: spec.projectUrl };
   let page = '';
+  let cemeterySpace = ''; // the cemetery's own Space page, for G2G's ID/URL box (a category does not work there)
   if (kind === 'ons') {
     page = pageFromUrl(link) || `Space:${underscored(name)}_Name_Study`;
     const genealogy = `${WIKI}/genealogy/${encodeURIComponent(underscored(name).toUpperCase())}`;
@@ -174,8 +175,15 @@ export function g2gPost(kind, fields = {}) {
   } else {
     page = pageFromUrl(link) || `Category:${underscored(name)}`;
     const phrase = countPhrase(fields.profiles);
+    // The cemetery's own Space page, when it has one: typed as Space:Name, as the name alone, or as a WikiTree address.
+    const rawSpace = pageFromUrl(fields.spacePage) || clean(fields.spacePage);
+    const spacePage = rawSpace ? (/^Space:/i.test(rawSpace) ? rawSpace : `Space:${rawSpace}`) : '';
+    if (rawSpace && /^(Category|Project|Help|Special):/i.test(rawSpace)) notes.push(`"${rawSpace}" is not a Space page, so the cemetery's Space page was left out.`);
+    const spaceOk = Boolean(spacePage) && !/^(Category|Project|Help|Special):/i.test(rawSpace);
+    if (spaceOk) cemeterySpace = spacePage.replace(/ /g, '_');
     Object.assign(slots, {
       name,
+      spaceLine: spaceOk ? `The cemetery also has its own [Space page](${wikiUrl(spacePage.replace(/ /g, '_'))}).` : '',
       studyUrl: link || wikiUrl(page),
       profilesSentence: phrase ? `There are currently ${phrase} profiles in this cemetery category.` : 'This cemetery category lists the people buried here.',
     });
@@ -216,14 +224,16 @@ export function g2gPost(kind, fields = {}) {
   const tags = [...new Set([...spec.tags, ...own, ...extra].filter(Boolean))];
   if (kind !== 'ons' && kind !== 'projects' && !extra.length) notes.push('Add the country or region as an extra tag (the earlier posts had one, such as new_zealand or england). Use underscores for spaces.');
   if (kind === 'projects') notes.push('Tags for the Project Showcase are a best guess (projects, ambassadors, social_media, wikitree_love). Change them if the project has its own tag.');
-  if (kind === 'cemeteries') notes.push("The WikiTree ID/URL field is filled with the category. If G2G does not accept a category there, leave the field empty.");
+  if (kind === 'cemeteries') notes.push(cemeterySpace ? "The WikiTree ID/URL box gets the cemetery's Space page. G2G does not accept the category there (tested with Mount Pleasant Cemetery)." : 'Leave the WikiTree ID/URL box empty: G2G does not accept a category there (tested with Mount Pleasant Cemetery), and no Space page for the cemetery was given.');
+  if (kind === 'projects') notes.push('Leave the WikiTree ID/URL box empty: G2G does not accept a project page there.');
   notes.push('The picture comes from WikiTree by address. If it does not appear after you paste, use the editor\'s picture button with the address shown under "Picture".');
 
   return {
     ok: missing.length === 0 && Boolean(name),
     title: title.text,
     titleLength: title.text.length,
-    profileField: page,
+    // G2G's ID/URL box takes a person or free-space page. It rejects a category, so a project post leaves it empty, and a cemetery post gives the cemetery's Space page if it has one (else empty).
+    profileField: kind === 'projects' ? '' : kind === 'cemeteries' ? cemeterySpace : page,
     tags,
     body: body.text,
     image: { url, alt, file },

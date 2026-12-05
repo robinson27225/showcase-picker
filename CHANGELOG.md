@@ -4,6 +4,25 @@ Versions are `0.x` while the page is being tried out. The current version is sho
 `VERSION` and `RELEASED` in `js/config.js`, `version` in `package.json`, and add an entry here (a test checks they agree).
 Documentation-only changes (README) don't get a new version.
 
+## 0.5.1 (2026-12-05)
+- The Project Showcase post has a new paragraph after its opening line on why taking part in a project helps (working alongside members who know the
+  place, records, or topic; a shared goal; meeting members who care about the same ancestors). The "Find more projects" line was shortened so it does not repeat it.
+
+## 0.5.0 (2026-12-05)
+- **The Cemetery form has the "Look up facts on WikiTree+" button.** It asks WikiTree+ about the category (one search for the numbers, one for the
+  links in the category's info box), fills the profile count when that box is empty, and fills a new **cemetery's own Space page** box when the
+  category info box names one (for example Category:Fairmont_Cemetery,_Raton,_New_Mexico names Space:Fairmont_Cemetery_Raton_NM_USA).
+- **The cemetery's Space page also goes in G2G's "WikiTree ID/URL" box** (G2G takes a Space page there, but not a category). With no Space page the box is
+  still left empty, as before.
+- When there is a Space page, the post adds one line: "The cemetery also has its own Space page", linked. With none, the post is as before.
+
+## 0.4.3 (2026-12-05)
+- The Cemetery and Project Showcase posts no longer offer anything for G2G's "WikiTree ID/URL" box: G2G does not accept a category there (tested by
+  Azure with Mount Pleasant Cemetery) or a project page, so the page says to leave it empty. The One Name Study and One Place Study posts still give
+  their Space page for that box.
+- None of the four showcase posts says "the free family tree where genealogists collaborate" any more. The posts are shared in G2G, where the
+  readers are members who already know what WikiTree is.
+
 ## 0.4.2 (2026-12-05)
 - The "Look up facts on WikiTree+" button on a One Name Study form also reads the study coordinator from the surname's page on WikiTree
   (`https://www.wikitree.com/genealogy/SURNAME`, the "Coordinator:" line) and puts their WikiTree ID in the leaders box. Leaders already typed

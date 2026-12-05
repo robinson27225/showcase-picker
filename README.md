@@ -171,12 +171,12 @@ test fails if `js/app.bundle.js` or `apps-script/ShowcasePicker.gs` is out of da
 
 `g2g.html` writes the week's G2G post for each showcase (One Name Studies, One Place Studies, Projects, Cemeteries) from a short form, so
 the leaders can make it themselves. It shows the post as it will look and has a **Copy** button for each box of G2G's "Ask a Question"
-form: the title, the post (copied as formatted text, with the picture, because G2G is a formatted-text editor), the WikiTree ID/URL, the
+form: the title, the post (copied as formatted text, with the picture, because G2G is a formatted-text editor), the WikiTree ID/URL (a Space page for the studies, the cemetery's own Space page for a cemetery that has one, and empty for projects and other cemeteries, since G2G does not accept a category or a project page there), the
 tags, and the picture address and description. A **Check before posting** list says what it could not know (for example, links it
-replaced with account pages). It never posts to G2G and never reads anything from WikiTree (the One Name Study and One Place Study forms have an optional **Look up facts on WikiTree+** button, which reads public totals from plus.wikitree.com: earliest birth year, common birth countries, and a place's profile count. The leader checks the filled-in boxes before copying).
+replaced with account pages). It never posts to G2G. The One Name Study and One Place Study forms have an optional **Look up facts on WikiTree+** button, the only thing on the page that reads anything: public totals from plus.wikitree.com (earliest birth year, common birth countries, a place's profile count) and, for a surname, the coordinator named on its WikiTree surname page. The leader checks the filled-in boxes before copying.
 
 - The wording is in `js/g2gtemplates.js` (a readable copy: `~/code/docs/showcase-picker/g2g-templates.md`), written for search as well as
-  members: the title names the study, project, or cemetery, the first sentence says what it is and that WikiTree is free, headings say
+  members: the title names the study, project, or cemetery, the first sentence says what it is, headings say
   what each section is, and the picture has a description. It adds no facts the leader did not give: the profile count, start date, and
   description are optional, and an empty one leaves its line out.
 - **Preloaded from the picker.** Opened on its own, `g2g.html` fills each showcase from the week's picks made in the Showcase Picker, because
