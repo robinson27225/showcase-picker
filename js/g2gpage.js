@@ -8,6 +8,7 @@ import { toHtml, toPlain, toElements } from './richtext.js';
 import { SHOWCASES, SOCIAL } from './g2gtemplates.js';
 import { applyPicks, g2gPost } from './g2g.js';
 import { lookupCategory, lookupCoordinators, lookupFacts } from './wtplus.js';
+import { fetchSheetRow } from './sheetlinks.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -145,6 +146,56 @@ function renderTabs() {
   $('#Tabs').hidden = state.only;
 }
 
+const sheetState = {}; // per showcase: { busy, message } for the schedule sheet
+const sheetTried = new Set(); // showcase + date already read on this page, so a tab is read once when opened (the button reads again)
+
+function sheetHtml(kind) {
+  const st = sheetState[kind] || {};
+  return `<div class="mb-3 sp-sheet"><button type="button" class="btn btn-outline-primary btn-sm" data-sheet="1"${st.busy ? ' disabled' : ''}>${st.busy ? 'Reading the sheet…' : 'Get the links to this week\'s posts from the sheet'}</button>
+    <div class="form-text" role="status">${escHtml(st.message || `Reads the row for ${formatDate(state.dates[kind])} in the Social Media Post Schedule sheet. The Social Scheduler puts the links there after the posts go out.`)}</div></div>`;
+}
+
+/**
+ * Reads the day's row of the schedule sheet and fills the social links, and the name when the form has none. A link the leader typed is kept;
+ * a link that came from the sheet earlier is replaced by the sheet's newer one.
+ */
+async function loadSheet(kind) {
+  if ((sheetState[kind] || {}).busy) return;
+  const iso = state.dates[kind];
+  sheetTried.add(`${kind}|${iso}`);
+  sheetState[kind] = { busy: true, message: 'Reading the schedule sheet…' };
+  if (state.tab === kind) renderForm(kind);
+  const r = await fetchSheetRow(kind, iso);
+  const v = state.values[kind];
+  let message;
+  if (!r.ok) message = r.error;
+  else if (!r.found) message = `No row for ${formatDate(iso)} in the ${r.tab} tab of the sheet. Type the links below if you have them.`;
+  else {
+    v.social = v.social || {};
+    const came = v.fromSheet || {};
+    const filled = [];
+    for (const s of SOCIAL) {
+      const link = r.links[s.key];
+      if (!link) continue;
+      if (!(v.social[s.key] || '').trim() || v.social[s.key] === came[s.key]) {
+        if (v.social[s.key] !== link) filled.push(s.label);
+        v.social[s.key] = link;
+        came[s.key] = link;
+      }
+    }
+    v.fromSheet = came;
+    let named = '';
+    if (r.name && !(v.name || '').trim()) { v.name = r.name; named = ` The name "${r.name}" came from the sheet.`; }
+    const have = Object.keys(r.links).length;
+    message = have
+      ? `Read the ${r.tab} row for ${formatDate(iso)}: ${have} post link${have === 1 ? '' : 's'}${filled.length ? `, filled in: ${filled.join(', ')}` : ', all already in the form'}.${r.updated ? ` Links updated ${r.updated}.` : ''}${named}`
+      : `The ${r.tab} row for ${formatDate(iso)} has no post links yet. The Social Scheduler adds them after the posts go out; press the button again later.${named}`;
+  }
+  sheetState[kind] = { busy: false, message };
+  save();
+  if (state.tab === kind) renderAll();
+}
+
 function lookupHtml(kind) {
   const what = kind === 'ons' ? 'surname' : kind === 'cemeteries' ? 'cemetery category' : 'place';
   const st = lookups[kind] || {};
@@ -174,7 +225,8 @@ function renderForm(kind) {
     : `<p class="sp-muted">No pick for ${escHtml(formatDate(state.dates[kind]))} was found in the Showcase Picker on this browser. Type the facts below, or choose one there first.</p>`;
   $('#Form').innerHTML = `<h2 class="h5">${escHtml(SHOWCASES[kind].label)} showcase</h2>${source}
     ${FIELDS[kind].map((f) => fieldHtml(kind, f)).join('')}
-    <details class="mb-3"><summary>Links to this week's social posts (optional)</summary>
+    ${sheetHtml(kind)}
+    <details class="mb-3"${Object.values(state.values[kind].social || {}).some((x) => String(x || '').trim()) ? ' open' : ''}><summary>Links to this week's social posts (optional)</summary>
       <p class="sp-muted mt-2">Paste the address of each post. Where a link is left empty, the G2G post links to the WikiTree account on that platform.</p>${social}</details>
     <button type="button" class="btn btn-outline-secondary btn-sm" data-clear="1">Clear this form</button>`;
 }
@@ -299,7 +351,8 @@ function onInput(event) {
 function onClick(event) {
   if (event.target.closest('[data-lookup]')) { runLookup(state.tab); return; }
   const tab = event.target.closest('[data-tab]');
-  if (tab) { state.tab = tab.dataset.tab; renderAll(); return; }
+  if (event.target.closest('[data-sheet]')) { loadSheet(state.tab); return; }
+  if (tab) { state.tab = tab.dataset.tab; renderAll(); if (!sheetTried.has(`${state.tab}|${state.dates[state.tab]}`)) loadSheet(state.tab); return; }
   if (event.target.closest('[data-clear]')) { state.values[state.tab] = { social: {}, pickKey: (state.picks[state.tab] || {}).key }; save(); renderAll(); return; }
   if (!current) return;
   const body = event.target.closest('[data-copybody]');
@@ -316,6 +369,7 @@ function init() {
   document.addEventListener('input', onInput);
   document.addEventListener('click', onClick);
   renderAll();
+  loadSheet(state.tab); // the day's links (and name) from the sheet, once when the page opens
 }
 
 init();

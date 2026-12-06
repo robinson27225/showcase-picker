@@ -4,6 +4,15 @@ Versions are `0.x` while the page is being tried out. The current version is sho
 `VERSION` and `RELEASED` in `js/config.js`, `version` in `package.json`, and add an entry here (a test checks they agree).
 Documentation-only changes (README) don't get a new version.
 
+## 0.6.0 (2026-12-05)
+- **The G2G page reads the day's social post links from the Social Media Post Schedule sheet.** When a tab opens (and when you press **Get the
+  links to this week's posts from the sheet**), the page reads that showcase's row for the planned date from its tab (ONS, OPS, Project, or
+  Cemetery Showcase), finds the columns by their header text (`Facebook link`, `X link`, and so on), and fills the social links. It also fills
+  the name (the cemetery category, surname, study, or project) when the form has none. The Social Scheduler writes the links there after
+  the posts go out (its "Send links to the sheet" button).
+- A link you typed is kept. A link that came from the sheet earlier is replaced by the sheet's newer one when you read it again.
+- The page only reads. The sheet must be shared as "Anyone with the link can view"; if it is not, the page says so and the links can still be pasted.
+
 ## 0.5.1 (2026-12-05)
 - The Project Showcase post has a new paragraph after its opening line on why taking part in a project helps (working alongside members who know the
   place, records, or topic; a shared goal; meeting members who care about the same ancestors). The "Find more projects" line was shortened so it does not repeat it.

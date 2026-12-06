@@ -7,7 +7,7 @@
 // Placeholder names come from the templates in the Social Scheduler (src/templates.ts) and, for the Cemetery
 // Showcase, from the "Fill from sheet" plan (CEMETERY, N, CATEGORY URL). If a template is renamed there, rename it here.
 
-const VERSION = '0.5.1';
+const VERSION = '0.6.0';
 const RELEASED = '2026-12-05';
 
 // The web address of the deployed Apps Script backend (ends in /exec). Leave it empty to switch live refresh and saving picks off: the page then
@@ -832,8 +832,8 @@ function plusQuery(kind, name) {
   return kind === 'ons' ? `LastNameAtBirth="${words}"` : `Location="${words}"`;
 }
 
-/** WikiTree+ CSV: ";" between values, quoted values may hold line breaks. Returns rows of text. */
-function parseCsv(text) {
+/** CSV text: ";" between values by default (WikiTree+), or any separator; quoted values may hold line breaks. Returns rows of text. */
+function parseCsv(text, sep = ';') {
   const rows = [];
   let row = [];
   let cur = '';
@@ -846,7 +846,7 @@ function parseCsv(text) {
         if (src[i + 1] === '"') { cur += '"'; i += 1; } else quoted = false;
       } else cur += c;
     } else if (c === '"') quoted = true;
-    else if (c === ';') { row.push(cur); cur = ''; }
+    else if (c === sep) { row.push(cur); cur = ''; }
     else if (c === '\n' || c === '\r') {
       if (c === '\r' && src[i + 1] === '\n') i += 1;
       row.push(cur);
@@ -1007,6 +1007,84 @@ async function lookupCategory(name, fetchFn = (...args) => fetch(...args)) {
   }
 }
 
+// ---- js/sheetlinks.js
+// Reads the day's row of the Social Media Post Schedule sheet for the G2G post page: the links to that day's social posts (which the
+// Social Scheduler writes there after the posts go out) and, when the form has no name yet, the name of the study, project, or cemetery.
+// It only reads. It needs the sheet to be shared as "Anyone with the link can view"; the page never writes to the sheet.
+// Columns are found by their header text in row 1, never by letter, because the letters differ per tab and may move.
+
+
+const SHEET_ID = '1WcUfFolHwh40y7JAATXSHD9LNJrp6zPOlJsvLGmZyKo';
+
+/** Per showcase: the tab, the header of the date column, and the header of the column that names the study. */
+const SHEET_TABS = {
+  ons: { tab: 'ONS Showcase', dateHeader: 'Date of Post', nameHeader: 'ONS' },
+  ops: { tab: 'OPS Showcase', dateHeader: 'Date of Post', nameHeader: 'Study' },
+  projects: { tab: 'Project Showcase', dateHeader: 'Post Week', nameHeader: 'Project' },
+  cemeteries: { tab: 'Cemetery Showcase', dateHeader: 'Post date (Fri)', nameHeader: 'Cemetery category name' },
+};
+
+/** The sheet's link columns and the page's social keys. TikTok has a column but no place in the G2G post. */
+const LINK_HEADERS = {
+  'Facebook link': 'facebook',
+  'X link': 'x',
+  'Mastodon link': 'mastodon',
+  'Bluesky link': 'bluesky',
+  'LinkedIn link': 'linkedin',
+  'Instagram link': 'instagram',
+  'Threads link': 'threads',
+  'Reddit link': 'reddit',
+  'YouTube link': 'youtube',
+};
+
+const isLink = (s) => /^https?:\/\/\S+$/i.test(String(s || '').trim());
+const norm = (s) => String(s || '').trim().toLowerCase();
+
+/**
+ * Finds the row for a date in a tab's CSV text.
+ * Returns { ok, found, date, name, links, updated, tab } (found is false when no row has that date), or { ok: false, error }.
+ */
+function findSheetRow(kind, csvText, iso) {
+  const spec = SHEET_TABS[kind];
+  if (!spec) return { ok: false, error: 'This showcase has no tab in the sheet.' };
+  const rows = parseCsv(csvText, ',');
+  const header = (rows[0] || []).map(norm);
+  const dateAt = header.indexOf(norm(spec.dateHeader));
+  if (dateAt < 0) return { ok: false, error: `The "${spec.tab}" tab has no "${spec.dateHeader}" column.` };
+  const nameAt = header.indexOf(norm(spec.nameHeader));
+  const row = rows.slice(1).find((r) => normalizeDate(r[dateAt]) === iso);
+  if (!row) return { ok: true, found: false, tab: spec.tab, links: {}, name: '' };
+  const links = {};
+  for (const [head, key] of Object.entries(LINK_HEADERS)) {
+    const at = header.indexOf(norm(head));
+    const value = at >= 0 ? String(row[at] || '').trim() : '';
+    if (isLink(value)) links[key] = value;
+  }
+  const updatedAt = header.indexOf('links updated');
+  return {
+    ok: true,
+    found: true,
+    tab: spec.tab,
+    date: String(row[dateAt] || '').trim(),
+    name: nameAt >= 0 ? String(row[nameAt] || '').trim() : '',
+    links,
+    updated: updatedAt >= 0 ? String(row[updatedAt] || '').trim() : '',
+  };
+}
+
+/** Reads the tab and finds the row. Always resolves; a failure is a plain message, never an exception. */
+async function fetchSheetRow(kind, iso, fetchFn = (...args) => fetch(...args)) {
+  const spec = SHEET_TABS[kind];
+  if (!spec) return { ok: false, error: 'This showcase has no tab in the sheet.' };
+  try {
+    const res = await fetchFn(`https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent(spec.tab)}`);
+    if (!res.ok) throw new Error('not ok');
+    return findSheetRow(kind, await res.text(), iso);
+  } catch {
+    return { ok: false, error: 'The page could not read the schedule sheet. It must be shared as "Anyone with the link can view". You can paste the links below instead.' };
+  }
+}
+
 // ---- js/g2gpage.js
 // The G2G post page: a short form for each showcase, the finished post shown as it will look, and a Copy button for each part
 // of the G2G "Ask a Question" form. It only makes text to copy. It never posts to G2G and never reads anything from WikiTree.
@@ -1149,6 +1227,56 @@ function renderTabs() {
   $('#Tabs').hidden = state.only;
 }
 
+const sheetState = {}; // per showcase: { busy, message } for the schedule sheet
+const sheetTried = new Set(); // showcase + date already read on this page, so a tab is read once when opened (the button reads again)
+
+function sheetHtml(kind) {
+  const st = sheetState[kind] || {};
+  return `<div class="mb-3 sp-sheet"><button type="button" class="btn btn-outline-primary btn-sm" data-sheet="1"${st.busy ? ' disabled' : ''}>${st.busy ? 'Reading the sheet…' : 'Get the links to this week\'s posts from the sheet'}</button>
+    <div class="form-text" role="status">${escHtml(st.message || `Reads the row for ${formatDate(state.dates[kind])} in the Social Media Post Schedule sheet. The Social Scheduler puts the links there after the posts go out.`)}</div></div>`;
+}
+
+/**
+ * Reads the day's row of the schedule sheet and fills the social links, and the name when the form has none. A link the leader typed is kept;
+ * a link that came from the sheet earlier is replaced by the sheet's newer one.
+ */
+async function loadSheet(kind) {
+  if ((sheetState[kind] || {}).busy) return;
+  const iso = state.dates[kind];
+  sheetTried.add(`${kind}|${iso}`);
+  sheetState[kind] = { busy: true, message: 'Reading the schedule sheet…' };
+  if (state.tab === kind) renderForm(kind);
+  const r = await fetchSheetRow(kind, iso);
+  const v = state.values[kind];
+  let message;
+  if (!r.ok) message = r.error;
+  else if (!r.found) message = `No row for ${formatDate(iso)} in the ${r.tab} tab of the sheet. Type the links below if you have them.`;
+  else {
+    v.social = v.social || {};
+    const came = v.fromSheet || {};
+    const filled = [];
+    for (const s of SOCIAL) {
+      const link = r.links[s.key];
+      if (!link) continue;
+      if (!(v.social[s.key] || '').trim() || v.social[s.key] === came[s.key]) {
+        if (v.social[s.key] !== link) filled.push(s.label);
+        v.social[s.key] = link;
+        came[s.key] = link;
+      }
+    }
+    v.fromSheet = came;
+    let named = '';
+    if (r.name && !(v.name || '').trim()) { v.name = r.name; named = ` The name "${r.name}" came from the sheet.`; }
+    const have = Object.keys(r.links).length;
+    message = have
+      ? `Read the ${r.tab} row for ${formatDate(iso)}: ${have} post link${have === 1 ? '' : 's'}${filled.length ? `, filled in: ${filled.join(', ')}` : ', all already in the form'}.${r.updated ? ` Links updated ${r.updated}.` : ''}${named}`
+      : `The ${r.tab} row for ${formatDate(iso)} has no post links yet. The Social Scheduler adds them after the posts go out; press the button again later.${named}`;
+  }
+  sheetState[kind] = { busy: false, message };
+  save();
+  if (state.tab === kind) renderAll();
+}
+
 function lookupHtml(kind) {
   const what = kind === 'ons' ? 'surname' : kind === 'cemeteries' ? 'cemetery category' : 'place';
   const st = lookups[kind] || {};
@@ -1178,7 +1306,8 @@ function renderForm(kind) {
     : `<p class="sp-muted">No pick for ${escHtml(formatDate(state.dates[kind]))} was found in the Showcase Picker on this browser. Type the facts below, or choose one there first.</p>`;
   $('#Form').innerHTML = `<h2 class="h5">${escHtml(SHOWCASES[kind].label)} showcase</h2>${source}
     ${FIELDS[kind].map((f) => fieldHtml(kind, f)).join('')}
-    <details class="mb-3"><summary>Links to this week's social posts (optional)</summary>
+    ${sheetHtml(kind)}
+    <details class="mb-3"${Object.values(state.values[kind].social || {}).some((x) => String(x || '').trim()) ? ' open' : ''}><summary>Links to this week's social posts (optional)</summary>
       <p class="sp-muted mt-2">Paste the address of each post. Where a link is left empty, the G2G post links to the WikiTree account on that platform.</p>${social}</details>
     <button type="button" class="btn btn-outline-secondary btn-sm" data-clear="1">Clear this form</button>`;
 }
@@ -1303,7 +1432,8 @@ function onInput(event) {
 function onClick(event) {
   if (event.target.closest('[data-lookup]')) { runLookup(state.tab); return; }
   const tab = event.target.closest('[data-tab]');
-  if (tab) { state.tab = tab.dataset.tab; renderAll(); return; }
+  if (event.target.closest('[data-sheet]')) { loadSheet(state.tab); return; }
+  if (tab) { state.tab = tab.dataset.tab; renderAll(); if (!sheetTried.has(`${state.tab}|${state.dates[state.tab]}`)) loadSheet(state.tab); return; }
   if (event.target.closest('[data-clear]')) { state.values[state.tab] = { social: {}, pickKey: (state.picks[state.tab] || {}).key }; save(); renderAll(); return; }
   if (!current) return;
   const body = event.target.closest('[data-copybody]');
@@ -1320,6 +1450,7 @@ function init() {
   document.addEventListener('input', onInput);
   document.addEventListener('click', onClick);
   renderAll();
+  loadSheet(state.tab); // the day's links (and name) from the sheet, once when the page opens
 }
 
 init();

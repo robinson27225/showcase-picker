@@ -13,8 +13,8 @@ export function plusQuery(kind, name) {
   return kind === 'ons' ? `LastNameAtBirth="${words}"` : `Location="${words}"`;
 }
 
-/** WikiTree+ CSV: ";" between values, quoted values may hold line breaks. Returns rows of text. */
-export function parseCsv(text) {
+/** CSV text: ";" between values by default (WikiTree+), or any separator; quoted values may hold line breaks. Returns rows of text. */
+export function parseCsv(text, sep = ';') {
   const rows = [];
   let row = [];
   let cur = '';
@@ -27,7 +27,7 @@ export function parseCsv(text) {
         if (src[i + 1] === '"') { cur += '"'; i += 1; } else quoted = false;
       } else cur += c;
     } else if (c === '"') quoted = true;
-    else if (c === ';') { row.push(cur); cur = ''; }
+    else if (c === sep) { row.push(cur); cur = ''; }
     else if (c === '\n' || c === '\r') {
       if (c === '\r' && src[i + 1] === '\n') i += 1;
       row.push(cur);
