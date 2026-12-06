@@ -4,6 +4,12 @@ Versions are `0.x` while the page is being tried out. The current version is sho
 `VERSION` and `RELEASED` in `js/config.js`, `version` in `package.json`, and add an entry here (a test checks they agree).
 Documentation-only changes (README) don't get a new version.
 
+## 0.6.1 (2026-12-05)
+- **Each showcase's G2G page is filled in for its own day.** A tab shows its post day's row from the day before through the day after, for that
+  week: One Name Studies (Tuesday) on Monday to Wednesday, One Place Studies (Wednesday) on Tuesday to Thursday, Projects (Thursday) on
+  Wednesday to Friday, Cemeteries (Friday) on Thursday to Saturday. On the other days the page shows the week being planned, as before.
+  Before, on a Friday the Cemeteries tab jumped to the next Friday.
+
 ## 0.6.0 (2026-12-05)
 - **The G2G page reads the day's social post links from the Social Media Post Schedule sheet.** When a tab opens (and when you press **Get the
   links to this week's posts from the sheet**), the page reads that showcase's row for the planned date from its tab (ONS, OPS, Project, or

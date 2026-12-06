@@ -107,6 +107,18 @@ export function planningMonday(iso) {
   return addDays(t, -((weekdayOf(t) + 6) % 7));
 }
 
+/**
+ * The date of a showcase that the G2G page should show on the day `today`. A showcase is available from the day before its post
+ * day through the day after, for that same week (Tuesday's showcase: Monday, Tuesday, Wednesday). On the other days the page shows
+ * the week being planned (planningMonday), so Thursday's planning of next week still works. `weekday` is Monday 1 to Friday 5.
+ */
+export function showcaseDate(today, weekday) {
+  const monday = addDays(today, -((weekdayOf(today) + 6) % 7));
+  const post = addDays(monday, weekday - 1);
+  if (today >= addDays(post, -1) && today <= addDays(post, 1)) return post;
+  return addDays(planningMonday(today), weekday - 1);
+}
+
 /** "Thu 10 Dec 2026". */
 export function formatDate(iso) {
   const p = parseISO(iso);

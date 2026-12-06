@@ -6,7 +6,7 @@
 // Placeholder names come from the templates in the Social Scheduler (src/templates.ts) and, for the Cemetery
 // Showcase, from the "Fill from sheet" plan (CEMETERY, N, CATEGORY URL). If a template is renamed there, rename it here.
 
-const VERSION = '0.6.0';
+const VERSION = '0.6.1';
 const RELEASED = '2026-12-05';
 
 // The web address of the deployed Apps Script backend (ends in /exec). Leave it empty to switch live refresh and saving picks off: the page then
@@ -180,6 +180,18 @@ function nextWeekday(iso, weekday) {
 function planningMonday(iso) {
   const t = addDays(iso, 4);
   return addDays(t, -((weekdayOf(t) + 6) % 7));
+}
+
+/**
+ * The date of a showcase that the G2G page should show on the day `today`. A showcase is available from the day before its post
+ * day through the day after, for that same week (Tuesday's showcase: Monday, Tuesday, Wednesday). On the other days the page shows
+ * the week being planned (planningMonday), so Thursday's planning of next week still works. `weekday` is Monday 1 to Friday 5.
+ */
+function showcaseDate(today, weekday) {
+  const monday = addDays(today, -((weekdayOf(today) + 6) % 7));
+  const post = addDays(monday, weekday - 1);
+  if (today >= addDays(post, -1) && today <= addDays(post, 1)) return post;
+  return addDays(planningMonday(today), weekday - 1);
 }
 
 /** "Thu 10 Dec 2026". */

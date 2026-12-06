@@ -51,3 +51,23 @@ test('fetchSheetRow asks for the right tab and never throws', async () => {
     assert.match(bad.error, /Anyone with the link can view/);
   }
 });
+
+import { showcaseDate } from '../js/dates.js';
+
+test('showcaseDate: each showcase is shown from the day before its post day to the day after, for that week', () => {
+  // The week of Mon 7 Dec 2026: Tue 8 (ONS), Wed 9 (OPS), Thu 10 (PSH), Fri 11 (CSH).
+  const days = { mon: '2026-12-07', tue: '2026-12-08', wed: '2026-12-09', thu: '2026-12-10', fri: '2026-12-11', sat: '2026-12-12' };
+  for (const d of ['mon', 'tue', 'wed']) assert.equal(showcaseDate(days[d], 2), '2026-12-08', `ONS on ${d}`);
+  for (const d of ['tue', 'wed', 'thu']) assert.equal(showcaseDate(days[d], 3), '2026-12-09', `OPS on ${d}`);
+  for (const d of ['wed', 'thu', 'fri']) assert.equal(showcaseDate(days[d], 4), '2026-12-10', `PSH on ${d}`);
+  for (const d of ['thu', 'fri', 'sat']) assert.equal(showcaseDate(days[d], 5), '2026-12-11', `CSH on ${d}`);
+});
+
+test('showcaseDate: outside its window a showcase shows the week being planned (the coming one)', () => {
+  assert.equal(showcaseDate('2026-12-10', 2), '2026-12-15', 'ONS on Thursday: next Tuesday');
+  assert.equal(showcaseDate('2026-12-13', 2), '2026-12-15', 'ONS on Sunday: next Tuesday');
+  assert.equal(showcaseDate('2026-12-12', 4), '2026-12-17', 'PSH on Saturday: next Thursday');
+  assert.equal(showcaseDate('2026-12-14', 3), '2026-12-16', 'OPS on the next Monday: that Wednesday');
+  assert.equal(showcaseDate('2026-12-06', 5), '2026-12-11', 'CSH on the Sunday before: the coming Friday');
+  assert.equal(showcaseDate('2026-12-09', 5), '2026-12-11', 'CSH on Wednesday: the coming Friday');
+});

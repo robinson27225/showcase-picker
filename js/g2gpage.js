@@ -3,7 +3,7 @@
 // The wording comes from js/g2gtemplates.js. Styled like the Challenge Kit (robinson27225/challenge-kit), whose copy-as-formatted-text it follows.
 
 import { VERSION, RELEASED, WEEKDAYS } from './config.js';
-import { addDays, formatDate, normalizeDate, planningMonday, todayISO } from './dates.js';
+import { formatDate, normalizeDate, showcaseDate, todayISO } from './dates.js';
 import { toHtml, toPlain, toElements } from './richtext.js';
 import { SHOWCASES, SOCIAL } from './g2gtemplates.js';
 import { applyPicks, g2gPost } from './g2g.js';
@@ -71,8 +71,8 @@ function load() {
   try { chosen = JSON.parse(localStorage.getItem(PICKS) || '{}') || {}; } catch { chosen = {}; }
   // The week being planned is the same one the picker shows: it rolls over on Thursday.
   const today = normalizeDate(params.get('today')) || todayISO();
-  const monday = planningMonday(today);
-  const dates = Object.fromEntries(KINDS.map((k) => [k, addDays(monday, WEEKDAYS[k] - 1)]));
+  // Each showcase is shown from the day before its post day to the day after; on other days, the week being planned.
+  const dates = Object.fromEntries(KINDS.map((k) => [k, showcaseDate(today, WEEKDAYS[k])]));
   const merged = applyPicks(saved, chosen, dates);
   const values = Object.fromEntries(KINDS.map((k) => [k, { social: {}, ...merged.values[k] }]));
   const kind = KINDS.includes(params.get('kind')) ? params.get('kind') : '';
