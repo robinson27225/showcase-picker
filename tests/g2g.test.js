@@ -61,7 +61,7 @@ test('ONS post: title, fields, tags, body, and the real project and join links',
   assert.equal(p.title, 'MacFarlane One Name Study Showcase: #OneNameTuesday');
   assert.equal(p.titleLength, 51);
   assert.equal(p.profileField, 'Space:MacFarlane_Name_Study');
-  assert.deepEqual(p.tags, ['one_name_studies', 'ambassadors', 'social_media', 'wikitree_love', 'cousin_bait', 'macfarlane']);
+  assert.deepEqual(p.tags, ['one_name_studies', 'social_media', 'wikitree_love', 'cousin_bait', 'macfarlane']);
   assert.equal(p.image.url, 'https://www.wikitree.com/photo.php/8/83/Steve_s_Tools-50.png');
   assert.match(p.body, /^## MacFarlane One Name Study Showcase\n!\[Graphic for the MacFarlane One Name Study showcase\]\(https:\/\/www\.wikitree\.com\/photo\.php\/8\/83\/Steve_s_Tools-50\.png\)/);
   assert.match(p.body, /is this week's \[One Name Study\]\(https:\/\/www\.wikitree\.com\/wiki\/Project:One_Name_Study\) showcase on WikiTree\./);
@@ -131,7 +131,7 @@ test('Cemetery post: focused on the category, uses the Cemeterist image, project
   assert.match(p.body, /\[project welcome post\]\(https:\/\/www\.wikitree\.com\/g2g\/1966915\)/);
   assert.doesNotMatch(p.body, /Space:/, 'a showcase, not a spotlight: no free-space page');
   assert.ok(p.tags.includes('cemeteries') && p.tags.includes('england'));
-  assert.ok(g2gPost('cemeteries', { name: 'A Cemetery' }).notes.some((n) => /country or region/.test(n)));
+  assert.ok(g2gPost('cemeteries', { name: 'A Cemetery' }).notes.some((n) => /location tag/.test(n)));
 });
 
 test('post links: given ones are used, missing ones fall back to the account page and are reported', () => {
@@ -242,4 +242,11 @@ test('applyPicks: the week\'s picks fill the forms once, then the leader\'s edit
   chosen.ons['2026-12-08'] = { id: 'Dew', title: 'Dew', g2g: { name: 'Dew' } };
   assert.deepEqual(applyPicks(edited, chosen, dates).values.ons, { social: {}, name: 'Dew', pickKey: '2026-12-08|Dew' });
   assert.deepEqual(applyPicks({}, {}, dates).picks, {});
+});
+
+test('tags have no special characters: accents become plain letters, spaces and hyphens become underscores', () => {
+  const p = g2gPost('cemeteries', { name: 'A Cemetery', tags: "Côte d'Ivoire, Guinea-Bissau, new_zealand", surnames: "Müller, O'Brien" });
+  assert.deepEqual(p.tags.slice(3), ['cote_divoire', 'guinea_bissau', 'new_zealand', 'muller', 'obrien']);
+  assert.ok(p.tags.every((t) => /^[a-z0-9_]+$/.test(t)));
+  assert.equal(g2gPost('ons', { name: 'Peña-Smith' }).tags.at(-1), 'pena_smith');
 });

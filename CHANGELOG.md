@@ -4,6 +4,26 @@ Versions are `0.x` while the page is being tried out. The current version is sho
 `VERSION` and `RELEASED` in `js/config.js`, `version` in `package.json`, and add an entry here (a test checks they agree).
 Documentation-only changes (README) don't get a new version.
 
+## 0.7.0 (2026-12-06)
+- **The Cemetery Showcase post names the families buried there.** A new **Top surnames** box on the Cemeteries form adds one line after the
+  profiles sentence: "Families buried here include Smith, Martinez, Moore, Davis, and Trujillo." (one surname reads "the Smith family"). People
+  search for an ancestor's surname with a cemetery or town, so the names make the post easier to find for the families buried there.
+- **Look up facts on WikiTree+** now also fills that box (when it is empty) with the five most common surnames among the public profiles in the
+  category, counted by the name each person had at death (the name on the stone). Ties are alphabetical, and placeholder names such as
+  "Unknown" are skipped. It is a separate search after the first, never at the same time. Only surnames and counts are used: no first names, dates, or profile IDs.
+- **A location tag.** The same button fills a **Location tag** box (it replaces the cemetery form's "Extra tags" box) from where WikiTree+ says the
+  cemetery is: the most specific place above it with a geographical WikiTree project, using the G2G tag that project names on its page
+  (for example `texas`, `quebecois`, `wales_project`, `irish_roots`, `nordic` for Norway, `latin_america` for Argentina), and the country when
+  no project covers it (`belgium`). A US state without its own project gets `united_states`. Projects and tags were read from
+  https://www.wikitree.com/wiki/Help:Projects and the project pages on 6 December 2026. Regions the place names cannot show (Appalachia, Acadians) are left to you.
+- The first two surnames become G2G tags, after the location tag. A cemetery post now has six tags: cemeteries, social_media, wikitree_love,
+  the location, and two surnames.
+- If WikiTree+ does not answer, or the category has more than 5,000 profiles, the box stays empty with a short note, and the post has no surname line.
+  You can always type or change the names.
+- **The "ambassadors" tag is gone from all four G2G posts.**
+- **Tags never have special characters**, on all four posts: accents become the plain letter, and spaces and hyphens become an underscore
+  ("Côte d'Ivoire" becomes `cote_divoire`, "Peña-Smith" becomes `pena_smith`).
+
 ## 0.6.1 (2026-12-05)
 - **Each showcase's G2G page is filled in for its own day.** A tab shows its post day's row from the day before through the day after, for that
   week: One Name Studies (Tuesday) on Monday to Wednesday, One Place Studies (Wednesday) on Tuesday to Thursday, Projects (Thursday) on

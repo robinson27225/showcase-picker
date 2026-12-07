@@ -7,7 +7,7 @@ import { formatDate, normalizeDate, showcaseDate, todayISO } from './dates.js';
 import { toHtml, toPlain, toElements } from './richtext.js';
 import { SHOWCASES, SOCIAL } from './g2gtemplates.js';
 import { applyPicks, g2gPost } from './g2g.js';
-import { lookupCategory, lookupCoordinators, lookupFacts } from './wtplus.js';
+import { locationTag, lookupCategory, lookupCategorySurnames, lookupCemeteryPlaces, lookupCoordinators, lookupFacts } from './wtplus.js';
 import { fetchSheetRow } from './sheetlinks.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -55,14 +55,16 @@ const FIELDS = {
     { key: 'name', label: 'Cemetery category name', required: true, ph: 'Nightingale Cemetery, Godalming, Surrey' },
     { lookup: true },
     { key: 'profiles', label: 'Profiles in the category (optional)', ph: '1500', help: 'The post says "almost" or "more than", rounded for you. The Look up button fills this in.' },
+    { key: 'surnames', label: 'Top surnames (optional)', ph: 'Smith, Martinez, Moore, Davis, Trujillo', help: 'Up to five, separated by commas, most profiles first. The post says "Families buried here include …", and the first two become tags. The Look up button fills this in from the names people had at death.' },
     { key: 'spacePage', label: "The cemetery's own Space page (optional)", ph: 'Space:Fairmont_Cemetery_Raton_NM_USA', help: 'If the cemetery has one, the post links it. The Look up button fills this in when the category names a Space page.' },
-    ABOUT_FIELD, linkField('Category', 'Category:Name'), imageField('Cemeterist_Project-1.png'), ALT_FIELD, TAGS_FIELD,
+    ABOUT_FIELD, linkField('Category', 'Category:Name'), imageField('Cemeterist_Project-1.png'), ALT_FIELD,
+    { key: 'tags', label: 'Location tag (optional)', ph: 'united_states', help: 'The most specific place with a geographical WikiTree project, using that project\'s G2G tag (a state such as texas, or a country such as canada); a country with no project gets its own name. The Look up button fills this in. Separate more tags with commas.' },
   ],
 };
 
 // A leader can open the page with the form already filled in (the Showcase Picker does this): ?kind=ons&name=MacFarlane&profiles=2287
 const params = new URLSearchParams(location.search);
-const KEYS = ['name', 'display', 'spacePage', 'profiles', 'started', 'leaders', 'earliest', 'countries', 'about', 'link', 'image', 'imageAlt', 'join', 'tags'];
+const KEYS = ['name', 'display', 'spacePage', 'surnames', 'profiles', 'started', 'leaders', 'earliest', 'countries', 'about', 'link', 'image', 'imageAlt', 'join', 'tags'];
 
 function load() {
   let saved = {};
@@ -255,6 +257,30 @@ async function runCategoryLookup(name) {
     } else bits.push("the category names no Space page of its own");
     message = `Found: ${bits.join('; ')}. Check them before posting.${r.subcategories ? ` The category has ${r.subcategories} subcategories, and the count is for the category itself.` : ''}`;
   }
+  // The most common surnames, as a separate search after the first (one request at a time). A failure only leaves the box empty.
+  if (r.ok && r.found) {
+    const s = await lookupCategorySurnames(name);
+    if (!s.ok) message += ` ${s.error}`;
+    else if (s.partial) message += ` The category is too big (${s.found.toLocaleString('en-US')} profiles) to count surnames here; type them in by hand if you like.`;
+    else if (!s.surnames.length) message += ' No surnames could be counted for this category.';
+    else if (String(v.surnames || '').trim()) message += ` The surnames box was kept as it was (WikiTree+ suggests ${s.surnames.map((x) => x.surname).join(', ')}).`;
+    else {
+      v.surnames = s.surnames.map((x) => x.surname).join(', ');
+      message += ` Top surnames: ${s.surnames.map((x) => `${x.surname} (${x.count})`).join(', ')}.`;
+    }
+  }
+  // Where the cemetery is, for the location tag (another separate search, after the others).
+  if (r.ok && r.found) {
+    const p = await lookupCemeteryPlaces(name);
+    const loc = p.ok ? locationTag(p.places) : null;
+    if (!p.ok) message += ` ${p.error}`;
+    else if (!loc) message += ' WikiTree+ does not say where this cemetery is, so add the location tag by hand.';
+    else {
+      const why = loc.project ? `the ${loc.project} project's tag` : 'the country, which has no project of its own';
+      if (String(v.tags || '').trim()) message += ` The location tag box was kept as it was (WikiTree+ suggests ${loc.tag}, ${why}).`;
+      else { v.tags = loc.tag; message += ` Location tag: ${loc.tag} (${why}).`; }
+    }
+  }
   lookups.cemeteries = { busy: false, message };
   save();
   if (state.tab === 'cemeteries') renderAll();
@@ -264,7 +290,7 @@ async function runCategoryLookup(name) {
 async function runLookup(kind) {
   const name = (state.values[kind].name || '').trim();
   if (!name || (lookups[kind] || {}).busy) return;
-  lookups[kind] = { busy: true, message: 'Asking WikiTree+ (one search, this can take a few seconds)…' };
+  lookups[kind] = { busy: true, message: 'Asking WikiTree+ (one search at a time; a big category can take half a minute)…' };
   if (state.tab === kind) renderForm(kind);
   if (kind === 'cemeteries') { await runCategoryLookup(name); return; }
   const r = await lookupFacts(kind, name);

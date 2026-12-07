@@ -167,3 +167,135 @@ test('Cemetery post: the Space page is linked when given, in any of the three sp
   assert.ok(!bad.body.includes('Space page'));
   assert.ok(bad.notes.some((n) => n.includes('is not a Space page')));
 });
+
+import { currentSurname, lookupCategorySurnames, topSurnames } from '../js/wtplus.js';
+import { joinList, surnamesLine } from '../js/g2g.js';
+
+test('currentSurname takes the name on the stone, not the birth name, and skips placeholders', () => {
+  assert.equal(currentSurname('Mary Ann (Smith) Jones'), 'Jones');
+  assert.equal(currentSurname('John Henry Moore Jr.'), 'Moore');
+  assert.equal(currentSurname('William Davis, Sr'), 'Davis');
+  assert.equal(currentSurname('George Brown III'), 'Brown');
+  assert.equal(currentSurname('Maria Trujillo'), 'Trujillo');
+  assert.equal(currentSurname('Baby Unknown'), '');
+  assert.equal(currentSurname('Anna Anonymous'), '');
+  assert.equal(currentSurname('Madonna'), '', 'one word is no surname');
+  assert.equal(currentSurname(''), '');
+});
+
+const NAMES_CSV = (names) => ['"WikiTree ID";"FullName";"Birth Date Txt"', ...names.map((n, i) => `"X-${i}";"${n}";""`)].join('\n');
+
+test('topSurnames: most profiles first, ties alphabetical, capped at five, placeholders left out', () => {
+  const names = ['A Smith', 'B Smith', 'C Smith', 'D (Smith) Martinez', 'E Martinez', 'F Moore', 'G Moore', 'H Davis', 'I Adams', 'J Unknown', 'K Unknown', 'L Unknown', 'M Unknown', 'N Zane'];
+  const r = topSurnames(NAMES_CSV(names));
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.surnames, [
+    { surname: 'Smith', count: 3 }, { surname: 'Martinez', count: 2 }, { surname: 'Moore', count: 2 }, { surname: 'Adams', count: 1 }, { surname: 'Davis', count: 1 },
+  ]);
+  assert.equal(topSurnames('"Something";"Else"\n"a";"b"').ok, false, 'a table without FullName is a plain failure');
+});
+
+test('lookupCategorySurnames: count first, then the table, one at a time; only surnames and counts come back', async () => {
+  const urls = [];
+  let open = 0;
+  const fetchFn = async (url) => {
+    assert.equal(open, 0, 'never two requests at once');
+    open++;
+    urls.push(url);
+    await new Promise((r) => setTimeout(r, 1));
+    open--;
+    return url.includes('.json?')
+      ? { ok: true, json: async () => ({ response: { found: 4 } }) }
+      : { ok: true, text: async () => NAMES_CSV(['A Smith', 'B Smith', 'C Jones', 'D Unknown']) };
+  };
+  const r = await lookupCategorySurnames('Category: Fairmont Cemetery, Raton, New Mexico', fetchFn);
+  assert.deepEqual(r, { ok: true, surnames: [{ surname: 'Smith', count: 2 }, { surname: 'Jones', count: 1 }], found: 4, partial: false });
+  assert.equal(urls.length, 2);
+  assert.ok(urls.every((u) => u.includes('/ShowcasePicker.')), 'the stable AppID');
+  assert.ok(decodeURIComponent(urls[0]).includes('CategoryFull="Fairmont_Cemetery,_Raton,_New_Mexico"'));
+});
+
+test('lookupCategorySurnames: none, too many, and failures leave the list empty and never throw', async () => {
+  const found = (n) => async () => ({ ok: true, json: async () => ({ response: { found: n } }) });
+  assert.deepEqual(await lookupCategorySurnames('A Cemetery', found(0)), { ok: true, surnames: [], found: 0, partial: false });
+  const big = await lookupCategorySurnames('A Cemetery', found(9000));
+  assert.equal(big.partial, true);
+  assert.deepEqual(big.surnames, []);
+  assert.equal((await lookupCategorySurnames('A Cemetery', async () => { throw new Error('offline'); })).ok, false);
+  assert.equal((await lookupCategorySurnames('A Cemetery', async () => ({ ok: false }))).ok, false);
+  assert.equal((await lookupCategorySurnames('A Cemetery', async () => ({ ok: true, json: async () => ({}) }))).ok, false);
+  assert.equal((await lookupCategorySurnames('  ', found(1))).ok, false);
+});
+
+test('surnamesLine: one surname reads "the X family", several use the serial comma, empty gives nothing', () => {
+  assert.equal(surnamesLine('Smith'), 'Families buried here include the Smith family.');
+  assert.equal(surnamesLine('Smith, Martinez'), 'Families buried here include Smith and Martinez.');
+  assert.equal(surnamesLine('Smith, Martinez, Moore, Davis, Trujillo'), 'Families buried here include Smith, Martinez, Moore, Davis, and Trujillo.');
+  assert.equal(surnamesLine(' Smith ,, smith, Jones '), 'Families buried here include Smith and Jones.', 'blanks and repeats are dropped');
+  assert.equal(surnamesLine(''), '');
+  assert.equal(joinList(['a', 'b', 'c']), 'a, b, and c');
+});
+
+test('Cemetery post: the surname line follows the profiles sentence, the first two surnames become tags, and no line when empty', () => {
+  const base = { name: 'Fairmont Cemetery, Raton, New Mexico', profiles: '3093' };
+  const p = g2gPost('cemeteries', { ...base, surnames: 'Smith, Martinez, Moore, Davis, Trujillo' });
+  assert.match(p.body, /profiles in this cemetery category\. Families buried here include Smith, Martinez, Moore, Davis, and Trujillo\. Are you related/);
+  assert.ok(p.tags.includes('smith') && p.tags.includes('martinez'));
+  assert.ok(!p.tags.includes('moore'), 'only the first two surnames are tags');
+  const none = g2gPost('cemeteries', base);
+  assert.doesNotMatch(none.body, /Families buried here/);
+  assert.doesNotMatch(none.body, / {2}/, 'no double spaces when the line is left out');
+  assert.match(none.body, /cemetery category\. Are you related/);
+  assert.ok(!none.tags.includes('smith'));
+  for (const kind of ['ons', 'ops', 'projects']) assert.doesNotMatch(g2gPost(kind, { name: 'Smith', surnames: 'Smith' }).body, /Families buried here/, kind);
+});
+
+test('no G2G post carries the ambassadors tag', () => {
+  for (const kind of ['ons', 'ops', 'projects', 'cemeteries']) assert.ok(!g2gPost(kind, { name: 'Smith' }).tags.includes('ambassadors'), kind);
+});
+
+import { locationTag, lookupCemeteryPlaces } from '../js/wtplus.js';
+
+test('locationTag: the most specific place with a geographical project, else the country', () => {
+  const t = (places) => locationTag(places);
+  assert.deepEqual(t(['Raton, New Mexico', 'Colfax County, New Mexico', 'New Mexico', 'United States']), { tag: 'united_states', project: 'United States' }, 'a state with no project gets the United States');
+  assert.deepEqual(t(['Bellville, Texas', 'Austin County, Texas', 'Texas', 'United States']), { tag: 'texas', project: 'Texas' });
+  assert.deepEqual(t(['Savannah, Georgia', 'Chatham County, Georgia', 'Georgia', 'United States']), { tag: 'georgia', project: 'Georgia' });
+  assert.deepEqual(t(['Montréal, Québec', 'Québec', 'Canada', 'North America']), { tag: 'quebecois', project: 'Québécois' }, 'accents do not matter');
+  assert.deepEqual(t(['Toronto, Ontario', 'Ontario', 'Canada']), { tag: 'canada', project: 'Canada' });
+  assert.deepEqual(t(['Godalming, Surrey', 'Surrey', 'England', 'Europe']), { tag: 'england', project: 'England' });
+  assert.deepEqual(t(['Cardiff', 'Wales', 'Europe']), { tag: 'wales_project', project: 'Wales' }, "the project's own tag, not the place name");
+  assert.deepEqual(t(['Oslo, Norway', 'Norway', 'Europe']), { tag: 'nordic', project: 'Nordic' });
+  assert.deepEqual(t(['City of Buenos Aires, Argentina', 'Argentina', 'South America']), { tag: 'latin_america', project: 'Latin America' });
+  assert.deepEqual(t(['Ixelles, Brussels', 'Brussels', 'Belgium', 'Europe']), { tag: 'belgium', project: '' }, 'no project: the country');
+  assert.deepEqual(t(['Tbilisi', 'Georgia', 'Asia']), { tag: 'georgia', project: '' }, 'the country Georgia is not the US state project');
+  assert.deepEqual(t(['Sri Lanka']), { tag: 'sri_lanka', project: '' });
+  assert.equal(t([]), null);
+});
+
+test('lookupCemeteryPlaces: reads the exact category, drops the ", Cemeteries" endings, and never throws', async () => {
+  const urls = [];
+  const answer = { response: { categories: [
+    { category: 'Fairmont Cemetery, Raton, New Mexico, USA' },
+    { category: 'Fairmont Cemetery, Raton, New Mexico', location: 'Raton, New Mexico', locationParent: 'Colfax County, New Mexico', parent: 'Colfax County, New Mexico, Cemeteries', gParent: 'New Mexico, Cemeteries', ggParent: 'United States, Cemeteries' },
+  ] } };
+  const r = await lookupCemeteryPlaces('Category:Fairmont_Cemetery,_Raton,_New_Mexico', async (url) => { urls.push(url); return { ok: true, json: async () => answer }; });
+  assert.deepEqual(r, { ok: true, places: ['Raton, New Mexico', 'Colfax County, New Mexico', 'Colfax County, New Mexico', 'New Mexico', 'United States'] });
+  assert.equal(urls.length, 1);
+  assert.match(urls[0], /WTCatCIBSearch\/ShowcasePicker\.json\?Query=Fairmont%20Cemetery%2C%20Raton%2C%20New%20Mexico&cib=cemetery$/);
+  assert.deepEqual(await lookupCemeteryPlaces('Nowhere', async () => ({ ok: true, json: async () => ({ response: { categories: [] } }) })), { ok: true, places: [] });
+  assert.equal((await lookupCemeteryPlaces('X', async () => { throw new Error('offline'); })).ok, false);
+  assert.equal((await lookupCemeteryPlaces('X', async () => ({ ok: false }))).ok, false);
+  assert.equal((await lookupCemeteryPlaces(' ', async () => ({ ok: true }))).ok, false);
+});
+
+test('Cemetery post tags: cemeteries, social_media, wikitree_love, the location, then two surnames', () => {
+  const p = g2gPost('cemeteries', { name: 'Fairmont Cemetery, Raton, New Mexico', tags: 'united_states', surnames: 'Smith, Martinez, Moore' });
+  assert.deepEqual(p.tags, ['cemeteries', 'social_media', 'wikitree_love', 'united_states', 'smith', 'martinez']);
+  assert.ok(!p.notes.some((n) => /location tag/.test(n)));
+});
+
+test('a country tag with no project has no special characters', () => {
+  assert.deepEqual(locationTag(['Abidjan', "Côte d'Ivoire", 'Africa']), { tag: 'cote_divoire', project: '' });
+  assert.deepEqual(locationTag(['Bissau', 'Guinea-Bissau', 'Africa']), { tag: 'guinea_bissau', project: '' });
+});

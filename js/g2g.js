@@ -62,7 +62,7 @@ export function fillTemplate(template, slots) {
     });
     // An empty optional blank leaves out its own words. If nothing else is on the line, the whole line goes.
     if (emptied) {
-      if (out.trim()) lines.push(out.replace(/[ \t]+$/, ''));
+      if (out.trim()) lines.push(out.replace(/ {2,}/g, ' ').replace(/[ \t]+$/, ''));
     } else lines.push(out);
   }
   return { text: lines.join('\n'), missing };
@@ -89,9 +89,26 @@ const THE = new Set(['United States', 'United Kingdom', 'Netherlands', 'Philippi
 
 /** "Canada, Scotland, and the United States": a list with the serial comma, and "the" where a country's name needs it. */
 export function listPhrase(items) {
-  const list = items.map((x) => (THE.has(x) ? `the ${x}` : x));
+  return joinList(items.map((x) => (THE.has(x) ? `the ${x}` : x)));
+}
+
+/** "a", "a and b", "a, b, and c" (serial comma). */
+export function joinList(list) {
   if (list.length < 3) return list.join(' and ');
   return `${list.slice(0, -1).join(', ')}, and ${list.at(-1)}`;
+}
+
+/** The cemetery surnames line: "Families buried here include Smith, Martinez, and Moore." One name: "... include the Smith family." */
+/** The surnames typed in the box: comma-separated, blanks and repeats (in any letter case) dropped, first spelling kept. */
+function surnameList(text) {
+  const seen = new Set();
+  return clean(text).split(',').map(clean).filter((s) => s && !seen.has(s.toLowerCase()) && seen.add(s.toLowerCase()));
+}
+
+export function surnamesLine(text) {
+  const names = surnameList(text);
+  if (!names.length) return '';
+  return names.length === 1 ? `Families buried here include the ${names[0]} family.` : `Families buried here include ${joinList(names)}.`;
 }
 
 /** "This study is led by [Robinson-27225](address)." Only WikiTree IDs (Surname-123) become links; anything else is reported. */
@@ -103,7 +120,8 @@ function leaderLine(text, notes) {
   return `This study is led by ${listPhrase(good.map((id) => `[${id}](${wikiUrl(id)})`))}.`;
 }
 
-const tagify = (s) => clean(s).toLowerCase().replace(/[^\p{L}\p{N}_ ]+/gu, '').replace(/ /g, '_');
+// G2G tags have no special characters: plain letters and numbers, with an underscore between words ("Côte d'Ivoire" -> cote_divoire).
+const tagify = (s) => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[\s\-\u2010-\u2015/]+/g, ' ').replace(/[^a-z0-9_ ]+/g, '').trim().replace(/[\s_]+/g, '_').replace(/^_+|_+$/g, '');
 
 /**
  * kind: 'ons' | 'ops' | 'projects' | 'cemeteries'. fields (all text, all optional except the name):
@@ -183,6 +201,7 @@ export function g2gPost(kind, fields = {}) {
     if (spaceOk) cemeterySpace = spacePage.replace(/ /g, '_');
     Object.assign(slots, {
       name,
+      surnamesLine: surnamesLine(fields.surnames),
       spaceLine: spaceOk ? `The cemetery also has its own [Space page](${wikiUrl(spacePage.replace(/ /g, '_'))}).` : '',
       studyUrl: link || wikiUrl(page),
       profilesSentence: phrase ? `There are currently ${phrase} profiles in this cemetery category.` : 'This cemetery category lists the people buried here.',
@@ -220,10 +239,12 @@ export function g2gPost(kind, fields = {}) {
   // "New Zealand, England" (with a comma) is two tags; "new_zealand england" (no comma) is split at the spaces, as G2G does.
   const typedTags = clean(fields.tags);
   const extra = (typedTags.includes(',') ? typedTags.split(',') : typedTags.split(' ')).map(tagify).filter(Boolean);
-  const own = kind === 'ons' ? [tagify(name)] : [];
-  const tags = [...new Set([...spec.tags, ...own, ...extra].filter(Boolean))];
-  if (kind !== 'ons' && kind !== 'projects' && !extra.length) notes.push('Add the country or region as an extra tag (the earlier posts had one, such as new_zealand or england). Use underscores for spaces.');
-  if (kind === 'projects') notes.push('Tags for the Project Showcase are a best guess (projects, ambassadors, social_media, wikitree_love). Change them if the project has its own tag.');
+  // ONS: the surname. Cemeteries: the two best-represented surnames (the first two in the surnames box).
+  const own = kind === 'ons' ? [tagify(name)] : kind === 'cemeteries' ? surnameList(fields.surnames).map(tagify).filter(Boolean).slice(0, 2) : [];
+  const tags = [...new Set([...spec.tags, ...(kind === 'cemeteries' ? [...extra, ...own] : [...own, ...extra])].filter(Boolean))]; // a cemetery: location, then surnames
+  if (kind === 'cemeteries' && !extra.length) notes.push('Add the location tag (the Look up button fills it in): the most specific place with a geographical WikiTree project, such as texas or canada, or else the country. Use underscores for spaces.');
+  else if (kind === 'ops' && !extra.length) notes.push('Add the country or region as an extra tag (the earlier posts had one, such as new_zealand or england). Use underscores for spaces.');
+  if (kind === 'projects') notes.push('Tags for the Project Showcase are a best guess (projects, social_media, wikitree_love). Change them if the project has its own tag.');
   if (kind === 'cemeteries') notes.push(cemeterySpace ? "The WikiTree ID/URL box gets the cemetery's Space page. G2G does not accept the category there (tested with Mount Pleasant Cemetery)." : 'Leave the WikiTree ID/URL box empty: G2G does not accept a category there (tested with Mount Pleasant Cemetery), and no Space page for the cemetery was given.');
   if (kind === 'projects') notes.push('Leave the WikiTree ID/URL box empty: G2G does not accept a project page there.');
   notes.push('The picture comes from WikiTree by address. If it does not appear after you paste, use the editor\'s picture button with the address shown under "Picture".');

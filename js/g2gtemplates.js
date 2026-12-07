@@ -31,7 +31,7 @@ export const SOCIAL = [
 ];
 
 // Tags every showcase post has had (read from the live ONS, OPS, and cemetery posts). The name-specific tags are added after these.
-const COMMON_TAGS = ['ambassadors', 'social_media', 'wikitree_love'];
+const COMMON_TAGS = ['social_media', 'wikitree_love'];
 
 export const SHOWCASES = {
   ons: {
@@ -121,7 +121,7 @@ Projects bring members together around a place, a topic, or a task. Browse every
 This week's Cemetery Showcase features the [{{name}}]({{studyUrl}}) category on WikiTree. The category is part of the work of the [Cemeterist Project]({{projectUrl}}), which documents the final resting places of our ancestors.
 {{spaceLine?}}
 {{aboutLine?}}
-{{profilesSentence}} Are you related or connected to anyone buried here? Browse the [category]({{studyUrl}}) to see who you might find.
+{{profilesSentence}} {{surnamesLine?}} Are you related or connected to anyone buried here? Browse the [category]({{studyUrl}}) to see who you might find.
 ## Join the conversation
 Share your cemetery finds with [#Cemeteries](https://twitter.com/hashtag/Cemeteries) on {{socialList}}.
 ## Help document more cemeteries
