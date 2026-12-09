@@ -31,7 +31,7 @@ const state = {
   q: Object.fromEntries(TABS.map((k) => [k, ''])),
   sort: Object.fromEntries(TABS.map((k) => [k, { key: 'default', dir: 1 }])),
   filter: {
-    projects: { type: '', hideScheduled: true },
+    projects: { type: '', hideScheduled: true, showOther: false },
     ons: { show: 'all' },
     ops: { status: 'next-up', continent: '' },
     cemeteries: { region: null, showAll: false },
@@ -196,6 +196,9 @@ function themeBox(rows, iso, projects) {
 }
 
 // ------------------------------------------------------------------------------------------------------------ projects
+/** Free space pages and retired projects are hidden unless the box is ticked (or the week's theme names one), since they are rarely the week's feature. */
+const isOther = (p) => p.freeSpace || p.retired;
+const otherLabel = (p) => (p.retired ? 'retired' : 'free space');
 
 function projectRows() {
   const d = data.projects;
@@ -215,7 +218,7 @@ function projectRows() {
 }
 
 const projectColumns = [
-  { key: 'project', label: 'Project', sort: (p) => p.display, cell: (p) => `${link(p.url, p.display)}${p.match ? ` ${badge('Theme match', 'green')}` : ''}` },
+  { key: 'project', label: 'Project', sort: (p) => p.display, cell: (p) => `${link(p.url, p.display)}${p.match ? ` ${badge('Theme match', 'green')}` : ''}${isOther(p) ? ` ${badge(otherLabel(p), 'gold')}` : ''}` },
   { key: 'type', label: 'Type', sort: (p) => p.type, cell: (p) => esc(p.type) },
   { key: 'members', label: 'Members', num: true, sort: (p) => p.members, cell: (p) => `<span class="mono">${fmtNum(p.members)}</span>` },
   { key: 'started', label: 'Started', num: true, sort: (p) => p.yearStarted, cell: (p) => `<span class="mono">${p.yearStarted ?? ''}</span>` },
@@ -250,15 +253,18 @@ function projectsControls() {
   const types = [...new Set((data.projects ? data.projects.projects : []).map((p) => p.type).filter(Boolean))].sort();
   const f = state.filter.projects;
   const extra = `<div><label for="Type-projects">Type</label><select class="form-select" id="Type-projects" data-ctl="type"><option value="">All types</option>${types.map((t) => `<option${f.type === t ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
-    <label class="sp-check"><input class="form-check-input" type="checkbox" data-ctl="hideScheduled"${f.hideScheduled ? ' checked' : ''}> Hide projects already scheduled</label>`;
+    <label class="sp-check"><input class="form-check-input" type="checkbox" data-ctl="hideScheduled"${f.hideScheduled ? ' checked' : ''}> Hide projects already scheduled</label>
+    <label class="sp-check"><input class="form-check-input" type="checkbox" data-ctl="showOther"${f.showOther ? ' checked' : ''}> Show free space and retired pages</label>`;
   return controlsHtml('projects', extra);
 }
 
 function projectsTable() {
   const f = state.filter.projects;
   const all = projectRows();
-  const rows = all.filter((p) => (!f.type || p.type === f.type) && (!f.hideScheduled || p.status !== 'scheduled') && matches(state.q.projects, p.display, p.type, p.name));
-  return `<p class="sp-count">${rows.length} of ${all.length} projects. Default order: theme matches, then never featured (largest first), then longest since featured.</p>${tableHtml('projects', rows, projectColumns, { idOf: (p) => p.name, rowClass: (p) => `${p.match ? 'is-target ' : ''}${rowMark('projects', p.name)}` })}`;
+  const rows = all.filter((p) => (!f.type || p.type === f.type) && (!f.hideScheduled || p.status !== 'scheduled') && (f.showOther || !isOther(p) || p.match) && matches(state.q.projects, p.display, p.type, p.name));
+  const hidden = f.showOther ? [] : all.filter((p) => isOther(p) && !p.match);
+  const hiddenNote = hidden.length ? ` ${hidden.length} free space or retired page${hidden.length === 1 ? ' is' : 's are'} hidden (${hidden.map((p) => esc(p.display)).join(', ')}); tick "Show free space and retired pages" to include ${hidden.length === 1 ? 'it' : 'them'}.` : '';
+  return `<p class="sp-count">${rows.length} of ${all.length} projects. Default order: theme matches, then never featured (largest first), then longest since featured.${hiddenNote}</p>${tableHtml('projects', rows, projectColumns, { idOf: (p) => p.name, rowClass: (p) => `${p.match ? 'is-target ' : ''}${rowMark('projects', p.name)}` })}`;
 }
 
 // ------------------------------------------------------------------------------------------------------------------ ONS
@@ -1038,7 +1044,7 @@ function onControl(event) {
     return;
   }
   if (ctl === 'type') f.type = el.value;
-  else if (ctl === 'hideScheduled' || ctl === 'showAll') f[ctl] = el.checked;
+  else if (ctl === 'hideScheduled' || ctl === 'showAll' || ctl === 'showOther') f[ctl] = el.checked;
   else if (ctl === 'show') f.show = el.value;
   else if (ctl === 'status') f.status = el.value;
   else if (ctl === 'continent') f.continent = el.value;

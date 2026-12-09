@@ -4,6 +4,22 @@ Versions are `0.x` while the page is being tried out. The current version is sho
 `VERSION` and `RELEASED` in `js/config.js`, `version` in `package.json`, and add an entry here (a test checks they agree).
 Documentation-only changes (README) don't get a new version.
 
+## 0.7.2 (2026-12-09)
+- **Free space pages and retired projects are hidden, not removed.** Version 0.7.1 dropped free space pages from the Projects list, but one is
+  sometimes the week's feature, and a retired project may be revived. They are now listed with a gold "free space" or "retired" tag, and hidden by
+  default. Tick **Show free space and retired pages** to see them. If the week's theme names one, it is shown anyway. The sheet is read the same way as
+  before: a `Space:` link (or "Yes" in the **Free space** column) marks free space, and a new **Retired** column marks a closed project. Change a
+  project's link back to `Project:` when a free space page becomes a full project, and clear the Retired cell when a project is revived.
+- Picking a free space or retired project still works: it is written to the sheet like any other.
+
+## 0.7.1 (2026-12-09)
+- **Free space pages are left out of the Projects list.** A page on `Space:` instead of `Project:` (Popes, Time Team, Frenchmen, China, and so on) is not
+  a real WikiTree project, so it is no longer offered. The sheet has a new **Free space** column on the Project Showcase tab (column T, "Yes" when the
+  link is a `Space:` page; a formula sets it). The picker also treats any `Space:` link as free space, so it still works if the column is blank or missing.
+  The Projects tab says how many were left out and which.
+- The Project Showcase tab's Image column was filled in with the flag and logo files (Azure's `FIFW-` project logos, the Flag Images category, and logos
+  from project pages). That is sheet data, not code.
+
 ## 0.7.0 (2026-12-06)
 - **The Cemetery Showcase post names the families buried there.** A new **Top surnames** box on the Cemeteries form adds one line after the
   profiles sentence: "Families buried here include Smith, Martinez, Moore, Davis, and Trujillo." (one surname reads "the Smith family"). People

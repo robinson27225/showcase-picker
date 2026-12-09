@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCemeteries, buildOns, buildOps, buildProjects, buildThemes, classifyImage, parseCount, regionName } from '../js/build.js';
+import { buildCemeteries, buildOns, buildOps, buildProjects, buildThemes, classifyImage, isFreeSpace, parseCount, regionName } from '../js/build.js';
 
 test('parseCount reads counts with or without thousands separators', () => {
   assert.equal(parseCount('3,167'), 3167);
@@ -170,4 +170,31 @@ test('A moved or renamed column is reported instead of silently reading the wron
   const { projects, warnings } = buildProjects([['Type', 'Project', 'When', 'Image'], ['Topical', 'Popes', '4/27/2023', '']]);
   assert.equal(projects[0].lastFeatured, null);
   assert.ok(warnings.some((w) => /The column "Post Week" was not found/.test(w.message)));
+});
+
+test('free space pages and retired projects are flagged, not dropped', () => {
+  const table = [
+    ['Type', 'Project', 'Post Week', 'Image', '', 'Members', 'Free space', 'Retired'],
+    ['Topical', 'Popes', '4/27/2023', '', 'https://www.wikitree.com/wiki/Space:Popes', '', 'Yes', ''],
+    ['Topical', 'China', '', 'Flags_of_Asia-7.png', 'https://www.wikitree.com/wiki/Space:China', '', '', ''], // caught by the link alone
+    ['Topical', 'US_Southern_Colonies', '5/8/2022', '', 'https://www.wikitree.com/wiki/Project:US_Southern_Colonies', '', '', 'Yes'],
+    ['Topical', 'Titanic', '3/9/2023', '', 'https://www.wikitree.com/wiki/Project:Titanic', '', '', ''],
+    ['Functional', 'Bloggers', '', '', 'https://www.wikitree.com/wiki/Help:Bloggers', '133', '', ''],
+  ];
+  const out = buildProjects(table);
+  const by = (n) => out.projects.find((p) => p.name === n);
+  assert.equal(out.projects.length, 5); // all still listed: one may be the week's feature
+  assert.deepEqual(out.projects.filter((p) => p.freeSpace).map((p) => p.name), ['Popes', 'China']);
+  assert.deepEqual(out.projects.filter((p) => p.retired).map((p) => p.name), ['US_Southern_Colonies']);
+  assert.equal(by('Titanic').freeSpace, false);
+  assert.equal(by('Titanic').retired, false);
+  assert.equal(by('Bloggers').freeSpace, false); // a Help: page is not a Space: page
+  assert.equal(out.warnings.some((w) => /free space|retired/i.test(w.message)), false);
+  // Neither column is needed: the links alone decide free space, and nothing is retired.
+  const noCol = buildProjects([['Type', 'Project', 'Post Week', 'Image'], ['Topical', 'Titanic', '', '', 'https://www.wikitree.com/wiki/Project:Titanic'], ['Topical', 'Time_Team', '', '', 'https://www.wikitree.com/wiki/Space:Time_Team']]);
+  assert.deepEqual(noCol.projects.map((p) => [p.name, p.freeSpace, p.retired]), [['Titanic', false, false], ['Time_Team', true, false]]);
+  assert.equal(noCol.warnings.some((w) => /free space|retired/i.test(w.message)), false);
+  assert.equal(isFreeSpace('yes', ''), true);
+  assert.equal(isFreeSpace('', 'https://www.wikitree.com/wiki/Space:Time_Team'), true);
+  assert.equal(isFreeSpace('', 'https://www.wikitree.com/wiki/Project:Time_Team'), false);
 });

@@ -7,8 +7,8 @@
 // Placeholder names come from the templates in the Social Scheduler (src/templates.ts) and, for the Cemetery
 // Showcase, from the "Fill from sheet" plan (CEMETERY, N, CATEGORY URL). If a template is renamed there, rename it here.
 
-const VERSION = '0.7.0';
-const RELEASED = '2026-12-06';
+const VERSION = '0.7.2';
+const RELEASED = '2026-12-09';
 
 // The web address of the deployed Apps Script backend (ends in /exec). Leave it empty to switch live refresh and saving picks off: the page then
 // shows the data in data/data.js. It is an address, not a secret.
@@ -373,6 +373,13 @@ function classifyImage(value) {
   return { kind: 'odd', value: v };
 }
 
+const isYes = (v) => /^(yes|y|true|x|1)$/i.test(clean(v));
+
+/** A free space page (Space: instead of Project:) is not a project. Marked "Yes" in the Free space column, or its link is a Space: page. */
+function isFreeSpace(flag, link) {
+  return isYes(flag) || /\/wiki\/Space:/i.test(clean(link));
+}
+
 /** Project Showcase tab, plus the "Upcoming" tab for the Thursday slots. */
 function buildProjects(showcaseTable, upcomingTable = []) {
   const warnings = [];
@@ -380,6 +387,10 @@ function buildProjects(showcaseTable, upcomingTable = []) {
   const idx = layout(showcaseTable, tab, { type: 'Type', project: 'Project', week: 'Post Week', image: 'Image', members: 'Members', year: 'Year Started' }, warnings);
   // The link column has no heading: it is the one right after Image.
   const urlIdx = idx.image >= 0 ? idx.image + 1 : -1;
+  // Optional columns, so no warning when missing: "Free space" (a Space: page, not a project; the link is checked too) and
+  // "Retired" (a project that has closed). Both are still listed, flagged, because one is sometimes the week's feature.
+  const freeIdx = headerIndex((showcaseTable[0] || []).map(clean), 'Free space');
+  const retiredIdx = headerIndex((showcaseTable[0] || []).map(clean), 'Retired');
   const seen = new Set();
   const projects = [];
   showcaseTable.slice(1).forEach((row, i) => {
@@ -403,6 +414,8 @@ function buildProjects(showcaseTable, upcomingTable = []) {
       lastFeatured,
       image,
       url: at(row, urlIdx) || `https://www.wikitree.com/wiki/Project:${underscored(name)}`,
+      freeSpace: isFreeSpace(at(row, freeIdx), at(row, urlIdx)),
+      retired: isYes(at(row, retiredIdx)),
       members: parseCount(at(row, idx.members)),
       yearStarted: parseCount(at(row, idx.year)),
     });
@@ -1028,7 +1041,7 @@ const state = {
   q: Object.fromEntries(TABS.map((k) => [k, ''])),
   sort: Object.fromEntries(TABS.map((k) => [k, { key: 'default', dir: 1 }])),
   filter: {
-    projects: { type: '', hideScheduled: true },
+    projects: { type: '', hideScheduled: true, showOther: false },
     ons: { show: 'all' },
     ops: { status: 'next-up', continent: '' },
     cemeteries: { region: null, showAll: false },
@@ -1193,6 +1206,9 @@ function themeBox(rows, iso, projects) {
 }
 
 // ------------------------------------------------------------------------------------------------------------ projects
+/** Free space pages and retired projects are hidden unless the box is ticked (or the week's theme names one), since they are rarely the week's feature. */
+const isOther = (p) => p.freeSpace || p.retired;
+const otherLabel = (p) => (p.retired ? 'retired' : 'free space');
 
 function projectRows() {
   const d = data.projects;
@@ -1212,7 +1228,7 @@ function projectRows() {
 }
 
 const projectColumns = [
-  { key: 'project', label: 'Project', sort: (p) => p.display, cell: (p) => `${link(p.url, p.display)}${p.match ? ` ${badge('Theme match', 'green')}` : ''}` },
+  { key: 'project', label: 'Project', sort: (p) => p.display, cell: (p) => `${link(p.url, p.display)}${p.match ? ` ${badge('Theme match', 'green')}` : ''}${isOther(p) ? ` ${badge(otherLabel(p), 'gold')}` : ''}` },
   { key: 'type', label: 'Type', sort: (p) => p.type, cell: (p) => esc(p.type) },
   { key: 'members', label: 'Members', num: true, sort: (p) => p.members, cell: (p) => `<span class="mono">${fmtNum(p.members)}</span>` },
   { key: 'started', label: 'Started', num: true, sort: (p) => p.yearStarted, cell: (p) => `<span class="mono">${p.yearStarted ?? ''}</span>` },
@@ -1247,15 +1263,18 @@ function projectsControls() {
   const types = [...new Set((data.projects ? data.projects.projects : []).map((p) => p.type).filter(Boolean))].sort();
   const f = state.filter.projects;
   const extra = `<div><label for="Type-projects">Type</label><select class="form-select" id="Type-projects" data-ctl="type"><option value="">All types</option>${types.map((t) => `<option${f.type === t ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
-    <label class="sp-check"><input class="form-check-input" type="checkbox" data-ctl="hideScheduled"${f.hideScheduled ? ' checked' : ''}> Hide projects already scheduled</label>`;
+    <label class="sp-check"><input class="form-check-input" type="checkbox" data-ctl="hideScheduled"${f.hideScheduled ? ' checked' : ''}> Hide projects already scheduled</label>
+    <label class="sp-check"><input class="form-check-input" type="checkbox" data-ctl="showOther"${f.showOther ? ' checked' : ''}> Show free space and retired pages</label>`;
   return controlsHtml('projects', extra);
 }
 
 function projectsTable() {
   const f = state.filter.projects;
   const all = projectRows();
-  const rows = all.filter((p) => (!f.type || p.type === f.type) && (!f.hideScheduled || p.status !== 'scheduled') && matches(state.q.projects, p.display, p.type, p.name));
-  return `<p class="sp-count">${rows.length} of ${all.length} projects. Default order: theme matches, then never featured (largest first), then longest since featured.</p>${tableHtml('projects', rows, projectColumns, { idOf: (p) => p.name, rowClass: (p) => `${p.match ? 'is-target ' : ''}${rowMark('projects', p.name)}` })}`;
+  const rows = all.filter((p) => (!f.type || p.type === f.type) && (!f.hideScheduled || p.status !== 'scheduled') && (f.showOther || !isOther(p) || p.match) && matches(state.q.projects, p.display, p.type, p.name));
+  const hidden = f.showOther ? [] : all.filter((p) => isOther(p) && !p.match);
+  const hiddenNote = hidden.length ? ` ${hidden.length} free space or retired page${hidden.length === 1 ? ' is' : 's are'} hidden (${hidden.map((p) => esc(p.display)).join(', ')}); tick "Show free space and retired pages" to include ${hidden.length === 1 ? 'it' : 'them'}.` : '';
+  return `<p class="sp-count">${rows.length} of ${all.length} projects. Default order: theme matches, then never featured (largest first), then longest since featured.${hiddenNote}</p>${tableHtml('projects', rows, projectColumns, { idOf: (p) => p.name, rowClass: (p) => `${p.match ? 'is-target ' : ''}${rowMark('projects', p.name)}` })}`;
 }
 
 // ------------------------------------------------------------------------------------------------------------------ ONS
@@ -2035,7 +2054,7 @@ function onControl(event) {
     return;
   }
   if (ctl === 'type') f.type = el.value;
-  else if (ctl === 'hideScheduled' || ctl === 'showAll') f[ctl] = el.checked;
+  else if (ctl === 'hideScheduled' || ctl === 'showAll' || ctl === 'showOther') f[ctl] = el.checked;
   else if (ctl === 'show') f.show = el.value;
   else if (ctl === 'status') f.status = el.value;
   else if (ctl === 'continent') f.continent = el.value;

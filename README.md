@@ -80,7 +80,7 @@ The refresh is a Claude task with the Google Sheets and Trello connectors. Its p
 
 | Raw file | Where it comes from | Notes |
 |---|---|---|
-| `project-showcase.json` | Social Media Post Schedule, tab **Project Showcase**, A:G | Type, Project, Post Week, Image, link, Members, Year Started. The link cell may be left blank when it is the standard `Project:` page |
+| `project-showcase.json` | Social Media Post Schedule, tab **Project Showcase**, A:G | Type, Project, Post Week, Image, link, Members, Year Started. The link cell may be left blank when it is the standard `Project:` page. A project whose link is a `Space:` page (or whose **Free space** column says Yes) is a free space page, and a project marked "Yes" in the **Retired** column has closed. Both are listed but hidden unless "Show free space and retired pages" is ticked |
 | `upcoming.json` | same sheet, tab **Upcoming**, columns F:G | Thursday (PSH) and PSH pick. Gives the next Thursday slots |
 | `ons-profiles.json` | same sheet, tab **ONS Profiles**, A:D | Surname, profiles, last posted, next scheduled. Dates mix yyyymmdd numbers, date serials, and text; the export reads all of them |
 | `ons-showcase.json` | same sheet, tab **ONS Showcase**, A:B | Optional. A check on ONS Profiles, so recent rows are enough |

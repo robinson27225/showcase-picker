@@ -49,6 +49,13 @@ export function classifyImage(value) {
   return { kind: 'odd', value: v };
 }
 
+const isYes = (v) => /^(yes|y|true|x|1)$/i.test(clean(v));
+
+/** A free space page (Space: instead of Project:) is not a project. Marked "Yes" in the Free space column, or its link is a Space: page. */
+export function isFreeSpace(flag, link) {
+  return isYes(flag) || /\/wiki\/Space:/i.test(clean(link));
+}
+
 /** Project Showcase tab, plus the "Upcoming" tab for the Thursday slots. */
 export function buildProjects(showcaseTable, upcomingTable = []) {
   const warnings = [];
@@ -56,6 +63,10 @@ export function buildProjects(showcaseTable, upcomingTable = []) {
   const idx = layout(showcaseTable, tab, { type: 'Type', project: 'Project', week: 'Post Week', image: 'Image', members: 'Members', year: 'Year Started' }, warnings);
   // The link column has no heading: it is the one right after Image.
   const urlIdx = idx.image >= 0 ? idx.image + 1 : -1;
+  // Optional columns, so no warning when missing: "Free space" (a Space: page, not a project; the link is checked too) and
+  // "Retired" (a project that has closed). Both are still listed, flagged, because one is sometimes the week's feature.
+  const freeIdx = headerIndex((showcaseTable[0] || []).map(clean), 'Free space');
+  const retiredIdx = headerIndex((showcaseTable[0] || []).map(clean), 'Retired');
   const seen = new Set();
   const projects = [];
   showcaseTable.slice(1).forEach((row, i) => {
@@ -79,6 +90,8 @@ export function buildProjects(showcaseTable, upcomingTable = []) {
       lastFeatured,
       image,
       url: at(row, urlIdx) || `https://www.wikitree.com/wiki/Project:${underscored(name)}`,
+      freeSpace: isFreeSpace(at(row, freeIdx), at(row, urlIdx)),
+      retired: isYes(at(row, retiredIdx)),
       members: parseCount(at(row, idx.members)),
       yearStarted: parseCount(at(row, idx.year)),
     });
