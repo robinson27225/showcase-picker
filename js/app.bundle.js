@@ -7,8 +7,8 @@
 // Placeholder names come from the templates in the Social Scheduler (src/templates.ts) and, for the Cemetery
 // Showcase, from the "Fill from sheet" plan (CEMETERY, N, CATEGORY URL). If a template is renamed there, rename it here.
 
-const VERSION = '0.7.3';
-const RELEASED = '2026-12-09';
+const VERSION = '0.8.0';
+const RELEASED = '2026-12-10';
 
 // The web address of the deployed Apps Script backend (ends in /exec). Leave it empty to switch live refresh and saving picks off: the page then
 // shows the data in data/data.js. It is an address, not a secret.
@@ -449,6 +449,12 @@ function buildProjects(showcaseTable, upcomingTable = []) {
   // "Retired" (a project that has closed). Both are still listed, flagged, because one is sometimes the week's feature.
   const freeIdx = headerIndex((showcaseTable[0] || []).map(clean), 'Free space');
   const retiredIdx = headerIndex((showcaseTable[0] || []).map(clean), 'Retired');
+  // More optional columns for the G2G post: "Alt text" (what the project's logo shows), "Join line" (the project page's own
+  // sentence about its G2G welcome post, as Markdown), and "G2G tag" (the tag its page tells members to follow).
+  const headerRow = (showcaseTable[0] || []).map(clean);
+  const altIdx = headerIndex(headerRow, 'Alt text');
+  const joinIdx = headerIndex(headerRow, 'Join line');
+  const tagIdx = headerIndex(headerRow, 'G2G tag');
   const seen = new Set();
   const projects = [];
   showcaseTable.slice(1).forEach((row, i) => {
@@ -474,6 +480,9 @@ function buildProjects(showcaseTable, upcomingTable = []) {
       url: at(row, urlIdx) || `https://www.wikitree.com/wiki/Project:${underscored(name)}`,
       freeSpace: isFreeSpace(at(row, freeIdx), at(row, urlIdx)),
       retired: isYes(at(row, retiredIdx)),
+      alt: at(row, altIdx),
+      joinLine: at(row, joinIdx),
+      g2gTag: at(row, tagIdx),
       members: parseCount(at(row, idx.members)),
       yearStarted: parseCount(at(row, idx.year)),
     });
@@ -1048,6 +1057,9 @@ function g2gFields(kind, item) {
     put('display', item.display && item.display !== item.name ? item.display : '');
     put('link', item.url);
     if (item.image && item.image.kind === 'file') put('image', item.image.value);
+    put('imageAlt', item.alt);
+    put('joinLine', item.joinLine);
+    put('tags', item.g2gTag);
   } else if (kind === 'cemeteries') {
     put('name', item.name);
     put('profiles', item.profiles);

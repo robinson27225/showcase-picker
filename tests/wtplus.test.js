@@ -299,3 +299,91 @@ test('a country tag with no project has no special characters', () => {
   assert.deepEqual(locationTag(['Abidjan', "Côte d'Ivoire", 'Africa']), { tag: 'cote_divoire', project: '' });
   assert.deepEqual(locationTag(['Bissau', 'Guinea-Bissau', 'Africa']), { tag: 'guinea_bissau', project: '' });
 });
+
+// ------------------------------------------------------------------------------------------ study start and study places
+import { createdLabel, redirectTarget, lookupStudyPlaces, lookupStudyStart, olderStudyPages, studyPlaces, variantPages } from '../js/wtplus.js';
+
+test('createdLabel turns the API stamp into a month and year', () => {
+  assert.deepEqual(createdLabel('20190805200701'), { iso: '2019-08-05', label: 'Aug 2019' });
+  assert.equal(createdLabel('20201231000000').label, 'Dec 2020');
+  assert.equal(createdLabel(''), null);
+  assert.equal(createdLabel('20191305000000'), null);
+});
+
+test('olderStudyPages and variantPages name the other pages a study may have had', () => {
+  const bio = '[[Space:Peasley_Name_Study|x]] [[Space:Paisley_Name_Study|Paisley]] [[Space:Peasley_One_Name_Study|older]] [[Space:Peasley_DNA_Project]] [[Space:Clan_Paisley]]';
+  assert.deepEqual(olderStudyPages(bio, 'Peasley', 'Space:Peasley_Name_Study'), ['Space:Peasley_One_Name_Study']);
+  assert.deepEqual(variantPages('ops', '122-124 Columbia Heights, Brooklyn, New York').others.slice(-2), ['Space:122-124_Columbia_Heights,_Brooklyn_One_Place_Study', 'Space:122-124_Columbia_Heights_One_Place_Study']);
+  assert.equal(redirectTarget('#REDIRECT [[Space:New_name]]'), 'Space:New_name');
+  assert.equal(redirectTarget('A page about #REDIRECT'), '');
+  assert.deepEqual(variantPages('ons', 'Van Orden'), { own: 'Space:Van_Orden_Name_Study', others: ['Space:Van_Orden_One_Name_Study', 'Space:Van_Orden_One-Name_Study', 'Space:Van_Orden_Surname_Study'] });
+  assert.equal(variantPages('ops', 'Chatham Islands').own, 'Space:Chatham_Islands_One_Place_Study');
+});
+
+const apiFake = (pages) => async (url) => {
+  assert.equal(new URL(url).searchParams.get('fields'), '*', 'the page text only comes with fields=*');
+  const key = decodeURIComponent(new URL(url).searchParams.get('key'));
+  const p = pages[key];
+  return { ok: true, json: async () => [p ? { page_name: key, profile: p, status: 0 } : { page_name: key, status: 'Invalid Space:Profile name' }] };
+};
+
+test('lookupStudyStart: the creation month of the Space page; the earliest of an older page wins', async () => {
+  const only = await lookupStudyStart('ons', 'Peasley', '', apiFake({ 'Space:Peasley_Name_Study': { Created: '20190805200701', Categories: ['Peasley_Name_Study', 'One_Name_Studies'], bio: '' } }));
+  assert.equal(only.started, 'Aug 2019');
+  assert.equal(only.from, 'Space:Peasley_Name_Study');
+  assert.equal(only.category, 'Peasley Name Study');
+  const merged = await lookupStudyStart('ons', 'Peasley', '', apiFake({
+    'Space:Peasley_Name_Study': { Created: '20190805200701', Categories: [], bio: 'See [[Space:Peasley_One_Name_Study]].' },
+    'Space:Peasley_One_Name_Study': { Created: '20160217213433', Categories: [], bio: '#REDIRECT [[Space:Peasley_Name_Study]]' },
+  }));
+  assert.equal(merged.started, 'Feb 2016');
+  assert.equal(merged.from, 'Space:Peasley_One_Name_Study');
+  assert.deepEqual(merged.checked.map((c) => c.page), ['Space:Peasley_Name_Study', 'Space:Peasley_One_Name_Study']);
+  // A similarly named page that is its own study (it does not redirect here) is never counted.
+  const separate = await lookupStudyStart('ons', 'Peasley', '', apiFake({
+    'Space:Peasley_Name_Study': { Created: '20190805200701', Categories: [], bio: '[[Space:Peasley_One_Name_Study]]' },
+    'Space:Peasley_One_Name_Study': { Created: '20100101000000', Categories: [], bio: 'A different page.' },
+  }));
+  assert.equal(separate.started, 'Aug 2019');
+});
+
+test('lookupStudyStart: a renamed place study (Columbia Heights) takes the date of the page that redirects to it', async () => {
+  const pages = {
+    'Space:122-124_Columbia_Heights,_Brooklyn,_New_York_One_Place_Study': { Created: '20220706180745', Categories: ['122-124_Columbia_Heights,_Brooklyn,_New_York_One_Place_Study', 'One_Place_Studies'], bio: '' },
+    'Space:122-124_Columbia_Heights_One_Place_Study': { Created: '20211206180525', Categories: [], bio: '#REDIRECT [[Space:122-124_Columbia_Heights,_Brooklyn,_New_York_One_Place_Study]]' },
+  };
+  const r = await lookupStudyStart('ops', '122-124 Columbia Heights, Brooklyn, New York', 'Space:122-124_Columbia_Heights,_Brooklyn,_New_York_One_Place_Study', apiFake(pages));
+  assert.equal(r.started, 'Dec 2021');
+  assert.equal(r.startedIso, '2021-12-06');
+  assert.equal(r.from, 'Space:122-124_Columbia_Heights_One_Place_Study');
+  assert.equal(r.category, '122-124 Columbia Heights, Brooklyn, New York One Place Study');
+  // Given the old address (a redirect), the study's page is where it points, and the old date still wins.
+  const old = await lookupStudyStart('ops', '122-124 Columbia Heights', 'Space:122-124_Columbia_Heights_One_Place_Study', apiFake(pages));
+  assert.equal(old.started, 'Dec 2021');
+  assert.equal(old.category, '122-124 Columbia Heights, Brooklyn, New York One Place Study');
+  // The same shortened name that is not a redirect to this page (another study entirely) is not used.
+  pages['Space:122-124_Columbia_Heights_One_Place_Study'].bio = 'Another place.';
+  assert.equal((await lookupStudyStart('ops', '122-124 Columbia Heights, Brooklyn, New York', '', apiFake(pages))).started, 'Jul 2022');
+});
+
+test('lookupStudyStart: a place study gets its category; no page and a failed call are plain results', async () => {
+  const ops = await lookupStudyStart('ops', 'Chatham Islands', '', apiFake({ 'Space:Chatham_Islands_One_Place_Study': { Created: '20200121051448', Categories: ['Chatham_Islands,_New_Zealand', 'Chatham_Islands_One_Place_Study', 'One_Place_Studies'], bio: '' } }));
+  assert.equal(ops.started, 'Jan 2020');
+  assert.equal(ops.category, 'Chatham Islands One Place Study');
+  const typed = await lookupStudyStart('ops', 'Porto, Norte', 'Space:Porto,_Norte_One_Place_Study', apiFake({ 'Space:Porto,_Norte_One_Place_Study': { Created: '20210301000000', Categories: [], bio: '' } }));
+  assert.equal(typed.started, 'Mar 2021', 'the typed page is used, not a name made up from the place');
+  assert.deepEqual(await lookupStudyStart('ons', 'Nobody', '', apiFake({})), { ok: true, found: false, checked: [], error: '' });
+  const down = await lookupStudyStart('ons', 'Peasley', '', async () => { throw new Error('offline'); });
+  assert.equal(down.ok, false);
+  assert.match(down.error, /did not answer/);
+});
+
+test('studyPlaces and lookupStudyPlaces read the parents of a place study category', async () => {
+  assert.deepEqual(studyPlaces('Community, Place Studies;Chatham Islands, New Zealand;New Zealand, Place Studies'), ['Chatham Islands, New Zealand', 'New Zealand']);
+  const fetchFn = async () => ({ ok: true, json: async () => ({ response: { categories: [{ category: 'Chatham Islands One Place Study', parent: 'Community, Place Studies;Chatham Islands, New Zealand;New Zealand, Place Studies' }] } }) });
+  const r = await lookupStudyPlaces('Chatham Islands One Place Study', fetchFn);
+  assert.deepEqual(r, { ok: true, places: ['Chatham Islands, New Zealand', 'New Zealand'] });
+  assert.equal(locationTag(r.places).tag, 'new_zealand');
+  assert.equal((await lookupStudyPlaces('Nothing One Place Study', async () => ({ ok: true, json: async () => ({ response: { categories: [] } }) }))).places.length, 0);
+  assert.equal((await lookupStudyPlaces('X One Place Study', async () => { throw new Error('x'); })).ok, false);
+});

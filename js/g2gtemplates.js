@@ -5,6 +5,9 @@
 //         {{name?}} is optional: when empty it leaves out its own words, and the whole line if nothing else is on it.
 // Source: "## " headings, "![description](address)" pictures, [text](address) links, "* " bullets (see js/richtext.js).
 //
+// The picture sits to the right of the second paragraph, 250 pixels wide ("{right}" after the picture, see js/richtext.js).
+// `defaultImage` and `defaultAlt` go together: the description is for that picture. A different picture needs its own description.
+//
 // A title over 60 characters falls back to titleShort (no series hashtag) when the template has one.
 //
 // Written for search as well as for people (see the wikitree-copywriter skill, craft-and-seo.md):
@@ -41,13 +44,13 @@ export const SHOWCASES = {
     projectUrl: `${WT}/wiki/Project:One_Name_Study`,
     joinUrl: `${WT}/g2g/1518087`,
     defaultImage: 'Steve_s_Tools-50.png',
-    tags: ['one_name_studies', ...COMMON_TAGS, 'cousin_bait'],
+    defaultAlt: 'word cloud of surnames in the shape of a tree',
+    tags: ['one_name_studies', ...COMMON_TAGS],
     title: '{{surname}} One Name Study Showcase: #OneNameTuesday',
     titleShort: '{{surname}} One Name Study Showcase',
     alt: 'Graphic for the {{surname}} One Name Study showcase',
     body: `## {{surname}} One Name Study Showcase
-![{{imageAlt}}]({{imageUrl}})
-The [{{surname}} Name Study]({{studyUrl}}) is this week's [One Name Study]({{projectUrl}}) showcase on WikiTree. {{startedSentence?}}
+![{{imageAlt}}]({{imageUrl}}){right} The [{{surname}} Name Study]({{studyUrl}}) is this week's [One Name Study]({{projectUrl}}) showcase on WikiTree. {{startedSentence?}}
 {{leaderLine?}}
 {{aboutLine?}}
 {{profilesSentence}}
@@ -65,17 +68,18 @@ Would you like to start a [One Name Study]({{projectUrl}})? Answer the [project 
     series: 'OnePlaceWednesday',
     projectUrl: `${WT}/wiki/Project:One_Place_Studies`,
     joinUrl: `${WT}/g2g/1686589`,
-    defaultImage: 'OPS_Images-4.png',
-    tags: ['one_place_studies', ...COMMON_TAGS, 'cousin_bait'],
+    defaultImage: 'FIFW-49.png',
+    defaultAlt: 'A map with a location pin, on a gold circle',
+    tags: ['one_place_studies', ...COMMON_TAGS],
     title: '{{place}} One Place Study Showcase: #OnePlaceWednesday',
     titleShort: '{{place}} One Place Study Showcase',
     alt: 'Graphic for the {{place}} One Place Study showcase',
     body: `## {{place}} One Place Study Showcase
-![{{imageAlt}}]({{imageUrl}})
-The [{{place}} One Place Study]({{studyUrl}}) is this week's [One Place Studies]({{projectUrl}}) showcase on WikiTree. {{startedSentence?}}
+![{{imageAlt}}]({{imageUrl}}){right} The [{{place}} One Place Study]({{studyUrl}}) is this week's [One Place Studies]({{projectUrl}}) showcase on WikiTree. {{startedSentence?}}
 {{leaderLine?}}
 {{aboutLine?}}
 {{placeFacts?}}
+{{surnamesLine?}}
 Explore the lives and stories of the people of {{place}} through collaborative genealogy research. Visit the [study page]({{studyUrl}}) to see how you can help.
 ## Join the conversation
 Share about your own place with [#OnePlaceWednesday](https://twitter.com/hashtag/OnePlaceWednesday) on {{socialList}}.
@@ -91,12 +95,10 @@ Would you like to begin a [study of a building, street, cemetery, or town]({{pro
     joinUrl: '',
     defaultImage: '',
     tags: ['projects', ...COMMON_TAGS],
-    title: '{{display}} Project Showcase: Join Us on WikiTree',
-    titleShort: '{{display}} Project Showcase',
+    title: 'Project Showcase: {{display}}',
     alt: '{{display}} Project image',
-    body: `## {{display}} Project Showcase
-![{{imageAlt}}]({{imageUrl}})
-The [{{display}} Project]({{studyUrl}}) is this week's Project Showcase on WikiTree.
+    body: `## Project Showcase: {{display}}
+![{{imageAlt}}]({{imageUrl}}){right} The [{{display}} Project]({{studyUrl}}) is this week's Project Showcase on WikiTree.
 Taking part in a project is one of the best ways to get more from WikiTree. You work alongside members who know the place, the records, or the topic, so you can ask questions, share what you find, and solve problems together instead of on your own. A project gives your research a shared goal and connects you with members who care about the same ancestors and stories you do.
 {{aboutLine?}}
 Would you like to help? Visit the [{{display}} Project page]({{studyUrl}}) to see how to join. {{joinLine?}}
@@ -112,13 +114,13 @@ Projects bring members together around a place, a topic, or a task. Browse every
     series: 'Cemeteries',
     projectUrl: `${WT}/wiki/Project:Cemeterist`,
     joinUrl: `${WT}/g2g/1966915`,
-    defaultImage: 'Cemeterist_Project-1.png',
+    defaultImage: 'FIFW-35.png',
+    defaultAlt: 'A dark granite headstone with a vase of yellow flowers on each side, on a gold circle',
     tags: ['cemeteries', ...COMMON_TAGS],
     title: 'Cemetery Showcase: {{name}}',
     alt: "Cemeterist Project graphic for this week's Cemetery Showcase",
     body: `## Cemetery Showcase: {{name}}
-![{{imageAlt}}]({{imageUrl}})
-This week's Cemetery Showcase features the [{{name}}]({{studyUrl}}) category on WikiTree. The category is part of the work of the [Cemeterist Project]({{projectUrl}}), which documents the final resting places of our ancestors.
+![{{imageAlt}}]({{imageUrl}}){right} This week's Cemetery Showcase features the [{{name}}]({{studyUrl}}) category on WikiTree. The category is part of the work of the [Cemeterist Project]({{projectUrl}}), which documents the final resting places of our ancestors.
 {{spaceLine?}}
 {{aboutLine?}}
 {{profilesSentence}} {{surnamesLine?}} Are you related or connected to anyone buried here? Browse the [category]({{studyUrl}}) to see who you might find.

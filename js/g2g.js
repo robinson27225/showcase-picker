@@ -105,10 +105,10 @@ function surnameList(text) {
   return clean(text).split(',').map(clean).filter((s) => s && !seen.has(s.toLowerCase()) && seen.add(s.toLowerCase()));
 }
 
-export function surnamesLine(text) {
+export function surnamesLine(text, lead = 'Families buried here include') {
   const names = surnameList(text);
   if (!names.length) return '';
-  return names.length === 1 ? `Families buried here include the ${names[0]} family.` : `Families buried here include ${joinList(names)}.`;
+  return names.length === 1 ? `${lead} the ${names[0]} family.` : `${lead} ${joinList(names)}.`;
 }
 
 /** "This study is led by [Robinson-27225](address)." Only WikiTree IDs (Surname-123) become links; anything else is reported. */
@@ -140,6 +140,7 @@ export function g2gPost(kind, fields = {}) {
 
   const slots = { projectUrl: spec.projectUrl };
   let page = '';
+  let placeTags = []; // ONS: tags from the most common birthplaces
   let cemeterySpace = ''; // the cemetery's own Space page, for G2G's ID/URL box (a category does not work there)
   if (kind === 'ons') {
     page = pageFromUrl(link) || `Space:${underscored(name)}_Name_Study`;
@@ -148,6 +149,7 @@ export function g2gPost(kind, fields = {}) {
     const earliest = clean(fields.earliest);
     if (earliest && !/^\d{4}$/.test(earliest)) notes.push('The earliest birth year should be four digits, such as 1612, so it was left out.');
     const places = clean(fields.countries).split(',').map(clean).filter(Boolean);
+    placeTags = places.slice(0, 2).map(tagify).filter(Boolean); // the two most common birthplaces are tags too
     const facts = [
       /^\d{4}$/.test(earliest) ? `The earliest ${name} birth on WikiTree is from ${earliest}.` : '',
       places.length ? `Common birthplaces include ${listPhrase(places)}.` : '',
@@ -178,18 +180,21 @@ export function g2gPost(kind, fields = {}) {
       leaderLine: leaderLine(fields.leaders, notes),
       startedSentence: clean(fields.started) ? `This study was started on WikiTree in ${clean(fields.started)}.` : '',
       placeFacts,
+      surnamesLine: surnamesLine(fields.surnames, 'Families in this study include'),
     });
   } else if (kind === 'projects') {
     page = pageFromUrl(link) || `Project:${underscored(name)}`;
     const join = clean(fields.join);
     if (join && !isUrl(join)) notes.push('The project join post link is not a web address, so it was left out.');
     slots.joinUrl = isUrl(join) ? join.replace(/\(/g, '%28').replace(/\)/g, '%29') : '';
+    // The project page's own sentence about its welcome post wins ("Answer our [G2G welcome post](...) to join the Portugal project and get a badge.").
+    const pageLine = clean(fields.joinLine);
     Object.assign(slots, {
       display,
       studyUrl: link || wikiUrl(page),
-      joinLine: isUrl(join) ? `Say hello in the project's [G2G welcome post](${slots.joinUrl}).` : '',
+      joinLine: pageLine || (isUrl(join) ? `Answer our [G2G welcome post](${slots.joinUrl}) to join the ${display} project and get a badge.` : ''),
     });
-    if (!isUrl(join)) notes.push("No G2G join or welcome post for the project was given, so the post points to the project page only.");
+    if (!slots.joinLine) notes.push("No G2G join or welcome post for the project was given, so the post points to the project page only.");
   } else {
     page = pageFromUrl(link) || `Category:${underscored(name)}`;
     const phrase = countPhrase(fields.profiles);
@@ -216,14 +221,18 @@ export function g2gPost(kind, fields = {}) {
   slots.aboutLine = clean(fields.about);
 
   const file = clean(fields.image) || spec.defaultImage;
+  const isDefault = file === spec.defaultImage;
   const url = imageUrl(file);
   if (!url) notes.push(file ? `"${file}" does not look like a WikiTree image file name (for example Steve_s_Tools-50.png), so the picture was left out.` : 'No picture: type the WikiTree image file name (for example DBAZ-66.png).');
-  const alt = clean(fields.imageAlt) || fillTemplate(spec.alt, { surname: name, place: name, display, name }).text;
+  const alt = clean(fields.imageAlt) || (isDefault && spec.defaultAlt) || fillTemplate(spec.alt, { surname: name, place: name, display, name }).text;
+  if (url && !clean(fields.imageAlt) && !isDefault && kind === 'projects') notes.push('No description (alt text) was given for this project\'s picture. It is on the Project Showcase tab of the schedule sheet, in the "Alt text" column.');
   slots.imageUrl = url;
   slots.imageAlt = alt;
   slots.socialList = socialList(kind, fields.social || {}, notes);
 
-  const body = fillTemplate(spec.body.split('\n').filter((l) => url || !l.startsWith('![')).join('\n'), slots);
+  // No picture: the picture's own line goes, and a picture at the start of a paragraph is taken off its front.
+  const bodySource = spec.body.split('\n').filter((l) => url || !/^!\[[^\]]*\]\([^)]*\)$/.test(l)).map((l) => (url ? l : l.replace(/^!\[[^\]]*\]\([^)]*\)\{right\}\s*/, ''))).join('\n');
+  const body = fillTemplate(bodySource, slots);
   let title = fillTemplate(spec.title, slots);
   if (title.text.length > 60 && spec.titleShort) {
     const short = fillTemplate(spec.titleShort, slots);
@@ -239,12 +248,18 @@ export function g2gPost(kind, fields = {}) {
   // "New Zealand, England" (with a comma) is two tags; "new_zealand england" (no comma) is split at the spaces, as G2G does.
   const typedTags = clean(fields.tags);
   const extra = (typedTags.includes(',') ? typedTags.split(',') : typedTags.split(' ')).map(tagify).filter(Boolean);
-  // ONS: the surname. Cemeteries: the two best-represented surnames (the first two in the surnames box).
-  const own = kind === 'ons' ? [tagify(name)] : kind === 'cemeteries' ? surnameList(fields.surnames).map(tagify).filter(Boolean).slice(0, 2) : [];
-  const tags = [...new Set([...spec.tags, ...(kind === 'cemeteries' ? [...extra, ...own] : [...own, ...extra])].filter(Boolean))]; // a cemetery: location, then surnames
+  // ONS: the surname, then the two most common birthplaces. Cemeteries: the two best-represented surnames (the first two in the surnames
+  // box). One Place Studies: the three best-represented surnames. A place or cemetery has its location tag first, then the surnames.
+  const surnameTags = surnameList(fields.surnames).map(tagify).filter(Boolean);
+  let tags;
+  if (kind === 'ons') tags = [...spec.tags, tagify(name), ...placeTags, ...extra];
+  else if (kind === 'cemeteries') tags = [...spec.tags, ...extra, ...surnameTags.slice(0, 2)];
+  else if (kind === 'ops') tags = [...spec.tags, ...extra, ...surnameTags.slice(0, 3)];
+  else tags = [...spec.tags, ...extra];
+  tags = [...new Set(tags.filter(Boolean))];
   if (kind === 'cemeteries' && !extra.length) notes.push('Add the location tag (the Look up button fills it in): the most specific place with a geographical WikiTree project, such as texas or canada, or else the country. Use underscores for spaces.');
-  else if (kind === 'ops' && !extra.length) notes.push('Add the country or region as an extra tag (the earlier posts had one, such as new_zealand or england). Use underscores for spaces.');
-  if (kind === 'projects') notes.push('Tags for the Project Showcase are a best guess (projects, social_media, wikitree_love). Change them if the project has its own tag.');
+  else if (kind === 'ops' && !extra.length) notes.push('Add the country or region as an extra tag (the Look up button fills it in): the most specific place with a geographical WikiTree project, such as new_zealand or england. Use underscores for spaces.');
+  if (kind === 'projects' && !extra.length) notes.push("No G2G tag for the project was given. It is on the Project Showcase tab of the schedule sheet, in the \"G2G tag\" column (the tag the project page tells members to follow). Add it here.");
   if (kind === 'cemeteries') notes.push(cemeterySpace ? "The WikiTree ID/URL box gets the cemetery's Space page. G2G does not accept the category there (tested with Mount Pleasant Cemetery)." : 'Leave the WikiTree ID/URL box empty: G2G does not accept a category there (tested with Mount Pleasant Cemetery), and no Space page for the cemetery was given.');
   if (kind === 'projects') notes.push('Leave the WikiTree ID/URL box empty: G2G does not accept a project page there.');
   notes.push('The picture comes from WikiTree by address. If it does not appear after you paste, use the editor\'s picture button with the address shown under "Picture".');

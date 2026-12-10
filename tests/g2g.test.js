@@ -61,14 +61,24 @@ test('ONS post: title, fields, tags, body, and the real project and join links',
   assert.equal(p.title, 'MacFarlane One Name Study Showcase: #OneNameTuesday');
   assert.equal(p.titleLength, 51);
   assert.equal(p.profileField, 'Space:MacFarlane_Name_Study');
-  assert.deepEqual(p.tags, ['one_name_studies', 'social_media', 'wikitree_love', 'cousin_bait', 'macfarlane']);
+  assert.deepEqual(p.tags, ['one_name_studies', 'social_media', 'wikitree_love', 'macfarlane'], 'no cousin_bait');
   assert.equal(p.image.url, 'https://www.wikitree.com/photo.php/8/83/Steve_s_Tools-50.png');
-  assert.match(p.body, /^## MacFarlane One Name Study Showcase\n!\[Graphic for the MacFarlane One Name Study showcase\]\(https:\/\/www\.wikitree\.com\/photo\.php\/8\/83\/Steve_s_Tools-50\.png\)/);
+  assert.equal(p.image.alt, 'word cloud of surnames in the shape of a tree');
+  assert.match(p.body, /^## MacFarlane One Name Study Showcase\n!\[word cloud of surnames in the shape of a tree\]\(https:\/\/www\.wikitree\.com\/photo\.php\/8\/83\/Steve_s_Tools-50\.png\)\{right\} The \[MacFarlane Name Study\]/);
   assert.match(p.body, /is this week's \[One Name Study\]\(https:\/\/www\.wikitree\.com\/wiki\/Project:One_Name_Study\) showcase on WikiTree\./);
   assert.match(p.body, /This study was started on WikiTree in Oct 2018\./);
   assert.match(p.body, /There are currently almost 2\.3k \[MacFarlane profiles\]\(https:\/\/www\.wikitree\.com\/genealogy\/MACFARLANE\) on WikiTree!/);
   assert.match(p.body, /\[project join post\]\(https:\/\/www\.wikitree\.com\/g2g\/1518087\)/);
   assert.match(p.body, /\[#OneNameTuesday\]\(https:\/\/twitter\.com\/hashtag\/OneNameTuesday\)/);
+});
+
+test('ONS post: the two most common birthplaces are tags, after the surname', () => {
+  const p = g2gPost('ons', { name: 'MacFarlane', countries: 'Scotland, Canada, United States' });
+  assert.deepEqual(p.tags, ['one_name_studies', 'social_media', 'wikitree_love', 'macfarlane', 'scotland', 'canada']);
+  assert.match(p.body, /Common birthplaces include Scotland, Canada, and the United States\./);
+  assert.deepEqual(g2gPost('ons', { name: 'Peasley', countries: 'Scotland', tags: 'paisley' }).tags.slice(-3), ['peasley', 'scotland', 'paisley']);
+  assert.equal(g2gPost('ons', { name: 'X', imageAlt: 'my own' }).image.alt, 'my own');
+  assert.equal(g2gPost('ons', { name: 'X', image: 'Other-1.png' }).image.alt, 'Graphic for the X One Name Study showcase', 'the standard description is for the standard picture only');
 });
 
 test('ONS post without optional facts leaves them out and says so', () => {
@@ -83,7 +93,10 @@ test('ONS post without optional facts leaves them out and says so', () => {
 test('OPS post: the Space page, tags, default image, long titles fall back to the short form', () => {
   const p = g2gPost('ops', { name: 'Tataraimaka, Taranaki', tags: 'New Zealand, North Island' });
   assert.equal(p.profileField, 'Space:Tataraimaka,_Taranaki_One_Place_Study');
-  assert.equal(p.image.url, 'https://www.wikitree.com/photo.php/5/52/OPS_Images-4.png');
+  assert.equal(p.image.url, 'https://www.wikitree.com/photo.php/c/c8/FIFW-49.png');
+  assert.equal(p.image.alt, 'A map with a location pin, on a gold circle');
+  assert.match(p.body, /\{right\} The \[Tataraimaka, Taranaki One Place Study\]/);
+  assert.ok(!p.tags.includes('cousin_bait'));
   assert.ok(p.tags.includes('new_zealand') && p.tags.includes('north_island') && p.tags.includes('one_place_studies'));
   assert.deepEqual(g2gPost('ops', { name: 'X', tags: 'new_zealand england' }).tags.slice(-2), ['new_zealand', 'england']);
   assert.equal(p.title, 'Tataraimaka, Taranaki One Place Study Showcase');
@@ -95,28 +108,51 @@ test('OPS post: the Space page, tags, default image, long titles fall back to th
   assert.ok(short.titleLength <= 60);
 });
 
+test('OPS post: top surnames in the body, the first three as tags after the location tag', () => {
+  const p = g2gPost('ops', { name: 'Chatham Islands', tags: 'new_zealand', surnames: 'Smith, Jones, Brown, Davis, Wilson' });
+  assert.match(p.body, /^Families in this study include Smith, Jones, Brown, Davis, and Wilson\.$/m);
+  assert.deepEqual(p.tags, ['one_place_studies', 'social_media', 'wikitree_love', 'new_zealand', 'smith', 'jones', 'brown']);
+  assert.doesNotMatch(g2gPost('ops', { name: 'Chatham Islands' }).body, /Families in this study/);
+  assert.match(g2gPost('ops', { name: 'X', surnames: 'Smith' }).body, /Families in this study include the Smith family\./);
+});
+
 test('OPS post uses the leader\'s own picture, link, and description', () => {
   const p = g2gPost('ops', { name: 'Milton (Township), Ontario', link: 'https://www.wikitree.com/wiki/Space:Milton_(Township),_Ontario_One_Place_Study', image: 'PFWC-48.png', imageAlt: 'A weatherboard hall', about: 'A farming district.' });
   assert.match(p.body, /!\[A weatherboard hall\]\(https:\/\/www\.wikitree\.com\/photo\.php\/c\/c5\/PFWC-48\.png\)/);
   assert.match(p.body, /Space:Milton_%28Township%29,_Ontario_One_Place_Study\)/, 'brackets in an address cannot end a link early');
   assert.equal(p.profileField, 'Space:Milton_(Township),_Ontario_One_Place_Study');
   assert.match(p.body, /^A farming district\.$/m);
-  assert.equal(parse(p.body).filter((b) => b.type === 'img').length, 1);
+  assert.equal(parse(p.body).filter((b) => b.float).length, 1, 'the one picture sits beside the second paragraph');
+  assert.equal(parse(p.body).find((b) => b.float).float.alt, 'A weatherboard hall');
 });
 
 test('Project post: display name, project page, join post, and no invented description', () => {
   const p = g2gPost('projects', { name: 'Puritan_Great_Migration', display: 'Puritan Great Migration', image: 'PGM-1.png', join: 'https://www.wikitree.com/g2g/123456' });
-  assert.equal(p.title, 'Puritan Great Migration Project Showcase: Join Us on WikiTree'.length > 60 ? 'Puritan Great Migration Project Showcase' : 'Puritan Great Migration Project Showcase: Join Us on WikiTree');
+  assert.equal(p.title, 'Project Showcase: Puritan Great Migration');
+  assert.match(p.body, /^## Project Showcase: Puritan Great Migration\n!\[Puritan Great Migration Project image\]\(.*\)\{right\} The \[Puritan Great Migration Project\]/);
   assert.equal(p.profileField, '', 'G2G does not accept a project page in the ID/URL box');
   assert.ok(p.notes.some((n) => n.includes('Leave the WikiTree ID/URL box empty')));
   assert.match(p.body, /\[Puritan Great Migration Project\]\(https:\/\/www\.wikitree\.com\/wiki\/Project:Puritan_Great_Migration\)/);
-  assert.match(p.body, /Say hello in the project's \[G2G welcome post\]\(https:\/\/www\.wikitree\.com\/g2g\/123456\)\./);
+  assert.match(p.body, /Answer our \[G2G welcome post\]\(https:\/\/www\.wikitree\.com\/g2g\/123456\) to join the Puritan Great Migration project and get a badge\./);
   assert.doesNotMatch(p.body, /\{\{/);
   const bare = g2gPost('projects', { name: 'Mayflower' });
-  assert.doesNotMatch(bare.body, /Say hello/);
+  assert.doesNotMatch(bare.body, /Answer our/);
+  assert.match(bare.body, /^The \[Mayflower Project\]/m, 'with no picture the paragraph keeps its words');
   assert.doesNotMatch(bare.body, /^!\[/m, 'no picture line when there is no image file name');
   assert.ok(bare.notes.some((n) => /No picture/.test(n)));
   assert.ok(bare.notes.some((n) => /No G2G join/.test(n)));
+  assert.ok(bare.notes.some((n) => /No G2G tag for the project/.test(n)));
+});
+
+test('Project post: alt text, the project page\'s own join sentence, and the project\'s G2G tag come through', () => {
+  const line = 'Answer our [G2G welcome post](https://www.wikitree.com/g2g/2111837) to join the Portugal project and get a badge.';
+  const p = g2gPost('projects', { name: 'Portugal', image: 'AZPL.png', imageAlt: 'A cork oak tree on a gold circle', joinLine: line, tags: 'portugal', join: 'https://www.wikitree.com/g2g/1' });
+  assert.equal(p.title, 'Project Showcase: Portugal');
+  assert.equal(p.image.alt, 'A cork oak tree on a gold circle');
+  assert.ok(p.body.includes(`Visit the [Portugal Project page](https://www.wikitree.com/wiki/Project:Portugal) to see how to join. ${line}`), 'the page\'s sentence, not the link typed in the other box');
+  assert.deepEqual(p.tags, ['projects', 'social_media', 'wikitree_love', 'portugal']);
+  assert.ok(!p.notes.some((n) => /No G2G tag/.test(n)));
+  assert.ok(g2gPost('projects', { name: 'Portugal', image: 'AZPL.png' }).notes.some((n) => /alt text/i.test(n)));
 });
 
 test('Cemetery post: focused on the category, uses the Cemeterist image, project, and welcome post', () => {
@@ -124,7 +160,9 @@ test('Cemetery post: focused on the category, uses the Cemeterist image, project
   assert.equal(p.title, 'Cemetery Showcase: Nightingale Cemetery, Godalming, Surrey');
   assert.equal(p.profileField, '', 'G2G does not accept a category in the ID/URL box, and no Space page was given');
   assert.ok(p.notes.some((n) => n.includes('Leave the WikiTree ID/URL box empty')));
-  assert.equal(p.image.url, 'https://www.wikitree.com/photo.php/c/cc/Cemeterist_Project-1.png');
+  assert.equal(p.image.url, 'https://www.wikitree.com/photo.php/4/47/FIFW-35.png');
+  assert.equal(p.image.alt, 'A dark granite headstone with a vase of yellow flowers on each side, on a gold circle');
+  assert.match(p.body, /\{right\} This week's Cemetery Showcase features/);
   assert.match(p.body, /features the \[Nightingale Cemetery, Godalming, Surrey\]\(https:\/\/www\.wikitree\.com\/wiki\/Category:Nightingale_Cemetery,_Godalming,_Surrey\) category/);
   assert.match(p.body, /\[Cemeterist Project\]\(https:\/\/www\.wikitree\.com\/wiki\/Project:Cemeterist\)/);
   assert.match(p.body, /There are currently almost 1\.5k profiles in this cemetery category\./);
@@ -249,4 +287,16 @@ test('tags have no special characters: accents become plain letters, spaces and 
   assert.deepEqual(p.tags.slice(3), ['cote_divoire', 'guinea_bissau', 'new_zealand', 'muller', 'obrien']);
   assert.ok(p.tags.every((t) => /^[a-z0-9_]+$/.test(t)));
   assert.equal(g2gPost('ons', { name: 'Peña-Smith' }).tags.at(-1), 'pena_smith');
+});
+
+test('a picture with {right} sits beside its paragraph, 250 pixels wide, in the pasted text, the plain text, and the preview', () => {
+  const src = '## Title\n![A tree](https://x.test/t.png){right} The study is this week\'s showcase.\nA second paragraph.';
+  const blocks = parse(src);
+  assert.equal(blocks.length, 3);
+  assert.deepEqual(blocks[1].float, { alt: 'A tree', src: 'https://x.test/t.png' });
+  const html = toHtml(src);
+  assert.match(html, /<p><img src="https:\/\/x\.test\/t\.png" alt="A tree" align="right" width="250" style="float:right;width:250px;height:auto;margin:0 0 8px 16px">The study is this week&#39;s|<p><img [^>]*width="250"[^>]*>The study is this week's showcase\.<\/p>/);
+  assert.match(html, /<p>A second paragraph\.<\/p>/);
+  assert.match(toPlain(src), /\[Picture: A tree\] https:\/\/x\.test\/t\.png\n\nThe study is this week's showcase\./);
+  assert.doesNotMatch(html, /<p style="text-align:center"><img/, 'the beside-the-text picture is not the centered one');
 });

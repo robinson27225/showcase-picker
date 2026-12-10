@@ -67,6 +67,12 @@ export function buildProjects(showcaseTable, upcomingTable = []) {
   // "Retired" (a project that has closed). Both are still listed, flagged, because one is sometimes the week's feature.
   const freeIdx = headerIndex((showcaseTable[0] || []).map(clean), 'Free space');
   const retiredIdx = headerIndex((showcaseTable[0] || []).map(clean), 'Retired');
+  // More optional columns for the G2G post: "Alt text" (what the project's logo shows), "Join line" (the project page's own
+  // sentence about its G2G welcome post, as Markdown), and "G2G tag" (the tag its page tells members to follow).
+  const headerRow = (showcaseTable[0] || []).map(clean);
+  const altIdx = headerIndex(headerRow, 'Alt text');
+  const joinIdx = headerIndex(headerRow, 'Join line');
+  const tagIdx = headerIndex(headerRow, 'G2G tag');
   const seen = new Set();
   const projects = [];
   showcaseTable.slice(1).forEach((row, i) => {
@@ -92,6 +98,9 @@ export function buildProjects(showcaseTable, upcomingTable = []) {
       url: at(row, urlIdx) || `https://www.wikitree.com/wiki/Project:${underscored(name)}`,
       freeSpace: isFreeSpace(at(row, freeIdx), at(row, urlIdx)),
       retired: isYes(at(row, retiredIdx)),
+      alt: at(row, altIdx),
+      joinLine: at(row, joinIdx),
+      g2gTag: at(row, tagIdx),
       members: parseCount(at(row, idx.members)),
       yearStarted: parseCount(at(row, idx.year)),
     });

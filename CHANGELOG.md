@@ -4,6 +4,14 @@ Versions are `0.x` while the page is being tried out. The current version is sho
 `VERSION` and `RELEASED` in `js/config.js`, `version` in `package.json`, and add an entry here (a test checks they agree).
 Documentation-only changes (README) don't get a new version.
 
+## 0.8.0 (2026-12-10)
+G2G post changes, all four showcases:
+- **The picture sits to the right of the second paragraph, 250 pixels wide** ("The ... Name Study is this week's ...", "The ... One Place Study ...", "The ... Project is this week's ...", "This week's Cemetery Showcase ..."), in the preview and in the pasted text. New default pictures and descriptions: One Name Study keeps Steve_s_Tools-50.png ("word cloud of surnames in the shape of a tree"), One Place Study FIFW-49.png ("A map with a location pin, on a gold circle"), Cemetery FIFW-35.png ("A dark granite headstone with a vase of yellow flowers on each side, on a gold circle"). A different picture gets the standard graphic description instead.
+- **No more cousin_bait tag** on One Name Study and One Place Study posts.
+- **One Name Study:** the two most common birthplaces are tags (after the surname). The **Look up** button now fills "Study started" from the day the study's Space page was created, and, when the study's page was renamed or merged from an older page, the older date wins. WikiTree leaves the old page behind as a redirect, so the old pages are found by their usual names (for example `Space:Surname_One_Name_Study`, or a place without its last parts, such as `Space:122-124_Columbia_Heights_One_Place_Study` for `122-124 Columbia Heights, Brooklyn, New York`) and counted only when they redirect to the study's page. Tested on that Columbia Heights study: Dec 2021, not the page's own Jul 2022. The message says which page the date came from.
+- **One Place Study:** the Look up button also fills the top five surnames (from the study's category; the post says "Families in this study include ..." and the first three become tags), the start date as above, and the location tag (the most specific place with a geographical WikiTree project, else the country), which goes before the surname tags.
+- **Project Showcase:** the title is "Project Showcase: Name" (the post's first heading too). The picture description comes from the new "Alt text" column of the Project Showcase tab, the join sentence from a new "Join line" column (the project page's own words, with its G2G welcome post link), and the project's G2G tag from a new "G2G tag" column; the page reads all three from the day's row. The old "Say hello in the project's G2G welcome post" line is gone.
+
 ## 0.7.3 (2026-12-09)
 - **One Place Study continents come from WikiTree+.** Places such as "Porto, Norte", "Abbotsford House, Selkirkshire", "Burton, OK", and
   "Chatham Islands" were reported as "continent not known", because the picker only had a list of place words. It now reads WikiTree+'s

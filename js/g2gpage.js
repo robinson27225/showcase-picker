@@ -6,8 +6,8 @@ import { VERSION, RELEASED, WEEKDAYS } from './config.js';
 import { formatDate, normalizeDate, showcaseDate, todayISO } from './dates.js';
 import { toHtml, toPlain, toElements } from './richtext.js';
 import { SHOWCASES, SOCIAL } from './g2gtemplates.js';
-import { applyPicks, g2gPost } from './g2g.js';
-import { locationTag, lookupCategory, lookupCategorySurnames, lookupCemeteryPlaces, lookupCoordinators, lookupFacts } from './wtplus.js';
+import { applyPicks, g2gPost, pageFromUrl } from './g2g.js';
+import { locationTag, lookupCategory, lookupCategorySurnames, lookupCemeteryPlaces, lookupCoordinators, lookupFacts, lookupStudyPlaces, lookupStudyStart } from './wtplus.js';
 import { fetchSheetRow } from './sheetlinks.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -33,23 +33,29 @@ const FIELDS = {
     { key: 'profiles', label: 'Profiles on WikiTree (optional)', ph: '2287', help: 'The post says "almost" or "more than", rounded for you. Empty leaves the number out.' },
     EARLIEST_FIELD('Earliest birth year for this surname (optional)'),
     { key: 'countries', label: 'Common birthplaces (optional)', ph: 'Scotland, Canada, United States', help: 'Countries, separated by commas, most common first. The Look up button fills in the top three.' },
-    { key: 'started', label: 'Study started on WikiTree (optional)', ph: 'Oct 2018' },
+    { key: 'started', label: 'Study started on WikiTree (optional)', ph: 'Oct 2018', help: 'The month the study\'s Space page was created. The Look up button fills this in (if the page was made from an older study page, the older date).' },
     LEADERS_FIELD,
-    ABOUT_FIELD, linkField('Name study page', 'Space:Surname_Name_Study'), imageField('Steve_s_Tools-50.png'), ALT_FIELD, TAGS_FIELD,
+    ABOUT_FIELD, linkField('Name study page', 'Space:Surname_Name_Study'), imageField('Steve_s_Tools-50.png'), ALT_FIELD,
+    { key: 'tags', label: 'Extra tags (optional)', ph: 'new_zealand', help: 'The surname and the first two common birthplaces are tags already. Add others separated by commas, or with underscores and spaces.' },
   ],
   ops: [
     { key: 'name', label: 'Place, as on its Space page', required: true, ph: 'Tataraimaka, Taranaki' },
     { lookup: true },
     { key: 'profiles', label: 'Profiles with a birth, death, or marriage there (optional)', ph: '1850', help: 'The post says "almost" or "more than", rounded for you. The Look up button fills this in.' },
     EARLIEST_FIELD('Earliest birth year in this place (optional)'),
-    { key: 'started', label: 'Study started on WikiTree (optional)', ph: 'Mar 2021' },
+    { key: 'started', label: 'Study started on WikiTree (optional)', ph: 'Mar 2021', help: 'The month the study\'s Space page was created. The Look up button fills this in (if the page was made from an older study page, the older date).' },
     LEADERS_FIELD,
-    ABOUT_FIELD, linkField('Space page', 'Space:Place_One_Place_Study'), imageField('OPS_Images-4.png'), ALT_FIELD, TAGS_FIELD,
+    { key: 'surnames', label: 'Top surnames (optional)', ph: 'Smith, Martinez, Moore, Davis, Trujillo', help: 'Up to five, separated by commas, most profiles first. The post says "Families in this study include …", and the first three become tags. The Look up button fills this in from the study category.' },
+    ABOUT_FIELD, linkField('Space page', 'Space:Place_One_Place_Study'), imageField('FIFW-49.png'), ALT_FIELD,
+    { key: 'tags', label: 'Location tag (optional)', ph: 'new_zealand', help: 'The most specific place with a geographical WikiTree project, using that project\'s G2G tag (a state such as texas, or a country such as canada); a country with no project gets its own name. The Look up button fills this in. Separate more tags with commas.' },
   ],
   projects: [
     { key: 'name', label: 'Project name', required: true, ph: 'Puritan_Great_Migration', help: 'As in its page address (underscores are fine).' },
     { key: 'display', label: 'Name as shown (optional)', ph: 'Puritan Great Migration' },
-    ABOUT_FIELD, linkField('Project page', 'Project:Name'), imageField(''), { key: 'join', label: "Project's G2G welcome or join post link (optional)", ph: 'https://www.wikitree.com/g2g/…' }, ALT_FIELD, TAGS_FIELD,
+    ABOUT_FIELD, linkField('Project page', 'Project:Name'), imageField(''), ALT_FIELD,
+    { key: 'joinLine', label: "The project page's join sentence (optional)", area: true, ph: 'Answer our [G2G welcome post](https://www.wikitree.com/g2g/2111837) to join the Portugal project and get a badge.', help: 'The sentence from the project page about its G2G welcome post, with the link written as [text](address). It comes from the Join line column of the Project Showcase tab.' },
+    { key: 'join', label: "Project's G2G welcome or join post link (optional)", ph: 'https://www.wikitree.com/g2g/…', help: 'Only used when there is no join sentence above: the post then says "Answer our G2G welcome post to join the … project and get a badge."' },
+    { key: 'tags', label: "The project's G2G tag (optional)", ph: 'portugal', help: 'The tag the project page tells members to follow. It comes from the G2G tag column of the Project Showcase tab.' },
   ],
   cemeteries: [
     { key: 'name', label: 'Cemetery category name', required: true, ph: 'Nightingale Cemetery, Godalming, Surrey' },
@@ -64,7 +70,7 @@ const FIELDS = {
 
 // A leader can open the page with the form already filled in (the Showcase Picker does this): ?kind=ons&name=MacFarlane&profiles=2287
 const params = new URLSearchParams(location.search);
-const KEYS = ['name', 'display', 'spacePage', 'surnames', 'profiles', 'started', 'leaders', 'earliest', 'countries', 'about', 'link', 'image', 'imageAlt', 'join', 'tags'];
+const KEYS = ['name', 'display', 'spacePage', 'surnames', 'profiles', 'started', 'leaders', 'earliest', 'countries', 'about', 'link', 'image', 'imageAlt', 'join', 'joinLine', 'tags'];
 
 function load() {
   let saved = {};
@@ -185,9 +191,20 @@ async function loadSheet(kind) {
         came[s.key] = link;
       }
     }
+    // Alt text, join sentence, and G2G tag of a project: filled when the box is empty, or still holds what the sheet gave last time.
+    const extras = [];
+    for (const [key, value] of Object.entries(r.extra || {})) {
+      const mark = `x:${key}`;
+      if (!(v[key] || '').trim() || v[key] === came[mark]) {
+        if (v[key] !== value) extras.push(key === 'imageAlt' ? 'picture description' : key === 'joinLine' ? 'join sentence' : 'G2G tag');
+        v[key] = value;
+        came[mark] = value;
+      }
+    }
     v.fromSheet = came;
     let named = '';
     if (r.name && !(v.name || '').trim()) { v.name = r.name; named = ` The name "${r.name}" came from the sheet.`; }
+    if (extras.length) named += ` Also filled in from the sheet: ${extras.join(', ')}.`;
     const have = Object.keys(r.links).length;
     message = have
       ? `Read the ${r.tab} row for ${formatDate(iso)}: ${have} post link${have === 1 ? '' : 's'}${filled.length ? `, filled in: ${filled.join(', ')}` : ', all already in the form'}.${r.updated ? ` Links updated ${r.updated}.` : ''}${named}`
@@ -321,9 +338,47 @@ async function runLookup(kind) {
       message += ` Coordinator from the surname page: ${c.coordinators.map((x) => `${x.name} (${x.id})`).join(' and ')}.`;
     }
   }
+  message += await runStudyLookup(kind, name, v);
   lookups[kind] = { busy: false, message };
   save();
   if (state.tab === kind) renderAll();
+}
+
+/**
+ * The rest of the look-up for a name study or place study: when it started (from its Space page), and for a place study its top
+ * surnames and where it is (from its category). Fills only empty boxes. Returns the words to add to the message.
+ */
+async function runStudyLookup(kind, name, v) {
+  let message = '';
+  const typedPage = pageFromUrl((v.link || '').trim());
+  const s = await lookupStudyStart(kind, name, typedPage);
+  if (!s.ok) message += ` ${s.error}`;
+  else if (!s.found) message += ` The Space page for the study was not found, so the start date was left empty (type it in, or give the page's link above and look up again).`;
+  else {
+    const others = s.checked.filter((c) => c.page !== s.from).map((c) => `${c.page.replace(/_/g, ' ')} (${c.created || 'no date'})`);
+    const via = `${s.from.replace(/_/g, ' ')} was created ${s.startedIso}${others.length ? `; also looked at ${others.join(', ')}` : ''}`;
+    if (String(v.started || '').trim()) message += ` The start date box was kept as it was (${via}, so ${s.started}).`;
+    else { v.started = s.started; message += ` Study started ${s.started} (${via}).`; }
+  }
+  if (kind === 'ops') {
+    const category = (s.ok && s.found && s.category) || `${name} One Place Study`;
+    const top = await lookupCategorySurnames(category);
+    if (!top.ok) message += ` ${top.error}`;
+    else if (top.partial) message += ` The study category is too big (${top.found.toLocaleString('en-US')} profiles) to count surnames here; type them in by hand if you like.`;
+    else if (!top.surnames.length) message += ` No surnames could be counted for the category "${category}".`;
+    else if (String(v.surnames || '').trim()) message += ` The surnames box was kept as it was (WikiTree+ suggests ${top.surnames.map((x) => x.surname).join(', ')}).`;
+    else { v.surnames = top.surnames.map((x) => x.surname).join(', '); message += ` Top surnames: ${top.surnames.map((x) => `${x.surname} (${x.count})`).join(', ')}.`; }
+    const where = await lookupStudyPlaces(category);
+    const loc = where.ok ? locationTag(where.places) : null;
+    if (!where.ok) message += ` ${where.error}`;
+    else if (!loc) message += ' WikiTree+ does not say where this study is, so add the location tag by hand.';
+    else {
+      const why = loc.project ? `the ${loc.project} project's tag` : 'the country, which has no project of its own';
+      if (String(v.tags || '').trim()) message += ` The location tag box was kept as it was (WikiTree+ suggests ${loc.tag}, ${why}).`;
+      else { v.tags = loc.tag; message += ` Location tag: ${loc.tag} (${why}).`; }
+    }
+  }
+  return message;
 }
 
 let current = null; // the post last drawn, so the Copy buttons copy exactly what is on screen

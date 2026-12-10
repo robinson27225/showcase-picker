@@ -6,6 +6,10 @@
 const LINK = /\[([^\]]+)\]\(([^)\s]+)\)/g;
 const BARE_URL = /https?:\/\/[^\s<>]+/g;
 const IMAGE = /^!\[([^\]]*)\]\(([^)\s]+)\)$/;
+// A picture at the start of a paragraph, floated to the right of it: "![description](address){right} The paragraph's words."
+const FLOAT_IMAGE = /^!\[([^\]]*)\]\(([^)\s]+)\)\{right\}\s*(.*)$/;
+/** The width, in pixels, of a picture that sits beside a paragraph. */
+export const FLOAT_WIDTH = 250;
 
 function autolink(text) {
   const parts = [];
@@ -33,7 +37,7 @@ export function inline(source) {
   return parts;
 }
 
-/** Source -> blocks: { type: 'h', level, parts }, { type: 'img', alt, src }, { type: 'p', parts }, { type: 'ul', items: [{ parts }] }. */
+/** Source -> blocks: { type: 'h', level, parts }, { type: 'img', alt, src }, { type: 'p', parts, float? }, { type: 'ul', items: [{ parts }] }. A paragraph's `float` is a picture to the right of its words. */
 export function parse(source) {
   const blocks = [];
   let list = null;
@@ -42,9 +46,11 @@ export function parse(source) {
     if (!line.trim()) { list = null; continue; }
     const heading = line.match(/^(#{2,3}) (.*)$/);
     const image = line.trim().match(IMAGE);
+    const floated = line.trim().match(FLOAT_IMAGE);
     const bullet = line.match(/^[*•] (.*)$/);
     if (heading) { list = null; blocks.push({ type: 'h', level: heading[1].length, parts: inline(heading[2].trim()) }); }
     else if (image) { list = null; blocks.push({ type: 'img', alt: image[1], src: image[2] }); }
+    else if (floated) { list = null; blocks.push({ type: 'p', parts: inline(floated[3].trim()), float: { alt: floated[1], src: floated[2] } }); }
     else if (bullet) {
       if (!list) { list = { type: 'ul', items: [] }; blocks.push(list); }
       list.items.push({ parts: inline(bullet[1].trim()) });
@@ -63,6 +69,7 @@ export function toHtml(source) {
     if (b.type === 'h') return `<h${b.level}${CENTER}>${partsHtml(b.parts)}</h${b.level}>`;
     if (b.type === 'img') return `<p${CENTER}><img src="${esc(b.src)}" alt="${esc(b.alt)}"></p>`;
     if (b.type === 'ul') return `<ul>${b.items.map((i) => `<li>${partsHtml(i.parts)}</li>`).join('')}</ul>`;
+    if (b.float) return `<p><img src="${esc(b.float.src)}" alt="${esc(b.float.alt)}" align="right" width="${FLOAT_WIDTH}" style="float:right;width:${FLOAT_WIDTH}px;height:auto;margin:0 0 8px 16px">${partsHtml(b.parts)}</p>`;
     return `<p>${partsHtml(b.parts)}</p>`;
   }).join('\n');
 }
@@ -74,6 +81,7 @@ export function toPlain(source) {
     if (b.type === 'h') return plain(b.parts);
     if (b.type === 'img') return `[Picture: ${b.alt}] ${b.src}`;
     if (b.type === 'ul') return b.items.map((i) => `* ${plain(i.parts)}`).join('\n');
+    if (b.float) return `[Picture: ${b.float.alt}] ${b.float.src}\n\n${plain(b.parts)}`;
     return plain(b.parts);
   }).join('\n\n');
 }
@@ -92,6 +100,7 @@ export function toElements(source, doc = document) {
     if (b.type === 'img') { const p = el('p', { className: 'text-center' }); p.append(el('img', { src: b.src, alt: b.alt, className: 'img-fluid', style: 'max-height:320px' })); return p; }
     if (b.type === 'ul') { const ul = el('ul'); for (const i of b.items) { const li = el('li'); fill(li, i.parts); ul.append(li); } return ul; }
     const p = el('p');
+    if (b.float) p.append(el('img', { src: b.float.src, alt: b.float.alt, className: 'img-fluid', style: `float:right;width:${FLOAT_WIDTH}px;height:auto;margin:0 0 8px 16px` }));
     fill(p, b.parts);
     return p;
   });

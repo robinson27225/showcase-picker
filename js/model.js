@@ -324,6 +324,9 @@ export function g2gFields(kind, item) {
     put('display', item.display && item.display !== item.name ? item.display : '');
     put('link', item.url);
     if (item.image && item.image.kind === 'file') put('image', item.image.value);
+    put('imageAlt', item.alt);
+    put('joinLine', item.joinLine);
+    put('tags', item.g2gTag);
   } else if (kind === 'cemeteries') {
     put('name', item.name);
     put('profiles', item.profiles);

@@ -29,12 +29,17 @@ export const LINK_HEADERS = {
   'YouTube link': 'youtube',
 };
 
+/** Per showcase, other columns of the day's row that fill form boxes: header -> form key. Only the Project Showcase tab has any. */
+export const EXTRA_HEADERS = {
+  projects: { 'Alt text': 'imageAlt', 'Join line': 'joinLine', 'G2G tag': 'tags' },
+};
+
 const isLink = (s) => /^https?:\/\/\S+$/i.test(String(s || '').trim());
 const norm = (s) => String(s || '').trim().toLowerCase();
 
 /**
  * Finds the row for a date in a tab's CSV text.
- * Returns { ok, found, date, name, links, updated, tab } (found is false when no row has that date), or { ok: false, error }.
+ * Returns { ok, found, date, name, links, extra, updated, tab } (found is false when no row has that date), or { ok: false, error }.
  */
 export function findSheetRow(kind, csvText, iso) {
   const spec = SHEET_TABS[kind];
@@ -45,7 +50,7 @@ export function findSheetRow(kind, csvText, iso) {
   if (dateAt < 0) return { ok: false, error: `The "${spec.tab}" tab has no "${spec.dateHeader}" column.` };
   const nameAt = header.indexOf(norm(spec.nameHeader));
   const row = rows.slice(1).find((r) => normalizeDate(r[dateAt]) === iso);
-  if (!row) return { ok: true, found: false, tab: spec.tab, links: {}, name: '' };
+  if (!row) return { ok: true, found: false, tab: spec.tab, links: {}, extra: {}, name: '' };
   const links = {};
   for (const [head, key] of Object.entries(LINK_HEADERS)) {
     const at = header.indexOf(norm(head));
@@ -53,7 +58,14 @@ export function findSheetRow(kind, csvText, iso) {
     if (isLink(value)) links[key] = value;
   }
   const updatedAt = header.indexOf('links updated');
+  const extra = {};
+  for (const [head, key] of Object.entries(EXTRA_HEADERS[kind] || {})) {
+    const at = header.indexOf(norm(head));
+    const value = at >= 0 ? String(row[at] || '').trim() : '';
+    if (value) extra[key] = value;
+  }
   return {
+    extra,
     ok: true,
     found: true,
     tab: spec.tab,

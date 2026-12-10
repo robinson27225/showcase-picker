@@ -23,7 +23,7 @@ test('findSheetRow: the row for the date, links by header, only real web address
 });
 
 test('findSheetRow: no row for the date, and a missing date column, are plain results', () => {
-  assert.deepEqual(findSheetRow('cemeteries', CSH, '2026-12-18'), { ok: true, found: false, tab: 'Cemetery Showcase', links: {}, name: '' });
+  assert.deepEqual(findSheetRow('cemeteries', CSH, '2026-12-18'), { ok: true, found: false, tab: 'Cemetery Showcase', links: {}, extra: {}, name: '' });
   const bad = findSheetRow('ons', CSH, '2026-12-11');
   assert.equal(bad.ok, false);
   assert.match(bad.error, /no "Date of Post" column/);
@@ -70,4 +70,16 @@ test('showcaseDate: outside its window a showcase shows the week being planned (
   assert.equal(showcaseDate('2026-12-14', 3), '2026-12-16', 'OPS on the next Monday: that Wednesday');
   assert.equal(showcaseDate('2026-12-06', 5), '2026-12-11', 'CSH on the Sunday before: the coming Friday');
   assert.equal(showcaseDate('2026-12-09', 5), '2026-12-11', 'CSH on Wednesday: the coming Friday');
+});
+
+test('findSheetRow: a project row also gives the alt text, the page\'s join sentence, and the G2G tag', () => {
+  const PSH = [
+    '"Project","Post Week","Image","Facebook link","Alt text","Join line","G2G tag"',
+    '"Portugal","12/10/2026","AZPL.png","","A cork oak tree on a gold circle","Answer our [G2G welcome post](https://www.wikitree.com/g2g/2111837) to join the Portugal project and get a badge.","portugal"',
+    '"Texas","12/17/2026","x.png","","","",""',
+  ].join('\n');
+  const r = findSheetRow('projects', PSH, '2026-12-10');
+  assert.deepEqual(r.extra, { imageAlt: 'A cork oak tree on a gold circle', joinLine: 'Answer our [G2G welcome post](https://www.wikitree.com/g2g/2111837) to join the Portugal project and get a badge.', tags: 'portugal' });
+  assert.deepEqual(findSheetRow('projects', PSH, '2026-12-17').extra, {}, 'empty cells give nothing');
+  assert.deepEqual(findSheetRow('cemeteries', CSH, '2026-12-11').extra, {}, 'only the project tab has these columns');
 });

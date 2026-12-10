@@ -7,8 +7,8 @@
 // Placeholder names come from the templates in the Social Scheduler (src/templates.ts) and, for the Cemetery
 // Showcase, from the "Fill from sheet" plan (CEMETERY, N, CATEGORY URL). If a template is renamed there, rename it here.
 
-const VERSION = '0.7.3';
-const RELEASED = '2026-12-09';
+const VERSION = '0.8.0';
+const RELEASED = '2026-12-10';
 
 // The web address of the deployed Apps Script backend (ends in /exec). Leave it empty to switch live refresh and saving picks off: the page then
 // shows the data in data/data.js. It is an address, not a secret.
@@ -340,6 +340,10 @@ function md5(text) {
 const LINK = /\[([^\]]+)\]\(([^)\s]+)\)/g;
 const BARE_URL = /https?:\/\/[^\s<>]+/g;
 const IMAGE = /^!\[([^\]]*)\]\(([^)\s]+)\)$/;
+// A picture at the start of a paragraph, floated to the right of it: "![description](address){right} The paragraph's words."
+const FLOAT_IMAGE = /^!\[([^\]]*)\]\(([^)\s]+)\)\{right\}\s*(.*)$/;
+/** The width, in pixels, of a picture that sits beside a paragraph. */
+const FLOAT_WIDTH = 250;
 
 function autolink(text) {
   const parts = [];
@@ -367,7 +371,7 @@ function inline(source) {
   return parts;
 }
 
-/** Source -> blocks: { type: 'h', level, parts }, { type: 'img', alt, src }, { type: 'p', parts }, { type: 'ul', items: [{ parts }] }. */
+/** Source -> blocks: { type: 'h', level, parts }, { type: 'img', alt, src }, { type: 'p', parts, float? }, { type: 'ul', items: [{ parts }] }. A paragraph's `float` is a picture to the right of its words. */
 function parse(source) {
   const blocks = [];
   let list = null;
@@ -376,9 +380,11 @@ function parse(source) {
     if (!line.trim()) { list = null; continue; }
     const heading = line.match(/^(#{2,3}) (.*)$/);
     const image = line.trim().match(IMAGE);
+    const floated = line.trim().match(FLOAT_IMAGE);
     const bullet = line.match(/^[*•] (.*)$/);
     if (heading) { list = null; blocks.push({ type: 'h', level: heading[1].length, parts: inline(heading[2].trim()) }); }
     else if (image) { list = null; blocks.push({ type: 'img', alt: image[1], src: image[2] }); }
+    else if (floated) { list = null; blocks.push({ type: 'p', parts: inline(floated[3].trim()), float: { alt: floated[1], src: floated[2] } }); }
     else if (bullet) {
       if (!list) { list = { type: 'ul', items: [] }; blocks.push(list); }
       list.items.push({ parts: inline(bullet[1].trim()) });
@@ -397,6 +403,7 @@ function toHtml(source) {
     if (b.type === 'h') return `<h${b.level}${CENTER}>${partsHtml(b.parts)}</h${b.level}>`;
     if (b.type === 'img') return `<p${CENTER}><img src="${esc(b.src)}" alt="${esc(b.alt)}"></p>`;
     if (b.type === 'ul') return `<ul>${b.items.map((i) => `<li>${partsHtml(i.parts)}</li>`).join('')}</ul>`;
+    if (b.float) return `<p><img src="${esc(b.float.src)}" alt="${esc(b.float.alt)}" align="right" width="${FLOAT_WIDTH}" style="float:right;width:${FLOAT_WIDTH}px;height:auto;margin:0 0 8px 16px">${partsHtml(b.parts)}</p>`;
     return `<p>${partsHtml(b.parts)}</p>`;
   }).join('\n');
 }
@@ -408,6 +415,7 @@ function toPlain(source) {
     if (b.type === 'h') return plain(b.parts);
     if (b.type === 'img') return `[Picture: ${b.alt}] ${b.src}`;
     if (b.type === 'ul') return b.items.map((i) => `* ${plain(i.parts)}`).join('\n');
+    if (b.float) return `[Picture: ${b.float.alt}] ${b.float.src}\n\n${plain(b.parts)}`;
     return plain(b.parts);
   }).join('\n\n');
 }
@@ -426,6 +434,7 @@ function toElements(source, doc = document) {
     if (b.type === 'img') { const p = el('p', { className: 'text-center' }); p.append(el('img', { src: b.src, alt: b.alt, className: 'img-fluid', style: 'max-height:320px' })); return p; }
     if (b.type === 'ul') { const ul = el('ul'); for (const i of b.items) { const li = el('li'); fill(li, i.parts); ul.append(li); } return ul; }
     const p = el('p');
+    if (b.float) p.append(el('img', { src: b.float.src, alt: b.float.alt, className: 'img-fluid', style: `float:right;width:${FLOAT_WIDTH}px;height:auto;margin:0 0 8px 16px` }));
     fill(p, b.parts);
     return p;
   });
@@ -438,6 +447,9 @@ function toElements(source, doc = document) {
 // Blanks: {{name}} must be filled (an empty one shows as [NAME] and is listed under "Check before posting").
 //         {{name?}} is optional: when empty it leaves out its own words, and the whole line if nothing else is on it.
 // Source: "## " headings, "![description](address)" pictures, [text](address) links, "* " bullets (see js/richtext.js).
+//
+// The picture sits to the right of the second paragraph, 250 pixels wide ("{right}" after the picture, see js/richtext.js).
+// `defaultImage` and `defaultAlt` go together: the description is for that picture. A different picture needs its own description.
 //
 // A title over 60 characters falls back to titleShort (no series hashtag) when the template has one.
 //
@@ -475,13 +487,13 @@ const SHOWCASES = {
     projectUrl: `${WT}/wiki/Project:One_Name_Study`,
     joinUrl: `${WT}/g2g/1518087`,
     defaultImage: 'Steve_s_Tools-50.png',
-    tags: ['one_name_studies', ...COMMON_TAGS, 'cousin_bait'],
+    defaultAlt: 'word cloud of surnames in the shape of a tree',
+    tags: ['one_name_studies', ...COMMON_TAGS],
     title: '{{surname}} One Name Study Showcase: #OneNameTuesday',
     titleShort: '{{surname}} One Name Study Showcase',
     alt: 'Graphic for the {{surname}} One Name Study showcase',
     body: `## {{surname}} One Name Study Showcase
-![{{imageAlt}}]({{imageUrl}})
-The [{{surname}} Name Study]({{studyUrl}}) is this week's [One Name Study]({{projectUrl}}) showcase on WikiTree. {{startedSentence?}}
+![{{imageAlt}}]({{imageUrl}}){right} The [{{surname}} Name Study]({{studyUrl}}) is this week's [One Name Study]({{projectUrl}}) showcase on WikiTree. {{startedSentence?}}
 {{leaderLine?}}
 {{aboutLine?}}
 {{profilesSentence}}
@@ -499,17 +511,18 @@ Would you like to start a [One Name Study]({{projectUrl}})? Answer the [project 
     series: 'OnePlaceWednesday',
     projectUrl: `${WT}/wiki/Project:One_Place_Studies`,
     joinUrl: `${WT}/g2g/1686589`,
-    defaultImage: 'OPS_Images-4.png',
-    tags: ['one_place_studies', ...COMMON_TAGS, 'cousin_bait'],
+    defaultImage: 'FIFW-49.png',
+    defaultAlt: 'A map with a location pin, on a gold circle',
+    tags: ['one_place_studies', ...COMMON_TAGS],
     title: '{{place}} One Place Study Showcase: #OnePlaceWednesday',
     titleShort: '{{place}} One Place Study Showcase',
     alt: 'Graphic for the {{place}} One Place Study showcase',
     body: `## {{place}} One Place Study Showcase
-![{{imageAlt}}]({{imageUrl}})
-The [{{place}} One Place Study]({{studyUrl}}) is this week's [One Place Studies]({{projectUrl}}) showcase on WikiTree. {{startedSentence?}}
+![{{imageAlt}}]({{imageUrl}}){right} The [{{place}} One Place Study]({{studyUrl}}) is this week's [One Place Studies]({{projectUrl}}) showcase on WikiTree. {{startedSentence?}}
 {{leaderLine?}}
 {{aboutLine?}}
 {{placeFacts?}}
+{{surnamesLine?}}
 Explore the lives and stories of the people of {{place}} through collaborative genealogy research. Visit the [study page]({{studyUrl}}) to see how you can help.
 ## Join the conversation
 Share about your own place with [#OnePlaceWednesday](https://twitter.com/hashtag/OnePlaceWednesday) on {{socialList}}.
@@ -525,12 +538,10 @@ Would you like to begin a [study of a building, street, cemetery, or town]({{pro
     joinUrl: '',
     defaultImage: '',
     tags: ['projects', ...COMMON_TAGS],
-    title: '{{display}} Project Showcase: Join Us on WikiTree',
-    titleShort: '{{display}} Project Showcase',
+    title: 'Project Showcase: {{display}}',
     alt: '{{display}} Project image',
-    body: `## {{display}} Project Showcase
-![{{imageAlt}}]({{imageUrl}})
-The [{{display}} Project]({{studyUrl}}) is this week's Project Showcase on WikiTree.
+    body: `## Project Showcase: {{display}}
+![{{imageAlt}}]({{imageUrl}}){right} The [{{display}} Project]({{studyUrl}}) is this week's Project Showcase on WikiTree.
 Taking part in a project is one of the best ways to get more from WikiTree. You work alongside members who know the place, the records, or the topic, so you can ask questions, share what you find, and solve problems together instead of on your own. A project gives your research a shared goal and connects you with members who care about the same ancestors and stories you do.
 {{aboutLine?}}
 Would you like to help? Visit the [{{display}} Project page]({{studyUrl}}) to see how to join. {{joinLine?}}
@@ -546,13 +557,13 @@ Projects bring members together around a place, a topic, or a task. Browse every
     series: 'Cemeteries',
     projectUrl: `${WT}/wiki/Project:Cemeterist`,
     joinUrl: `${WT}/g2g/1966915`,
-    defaultImage: 'Cemeterist_Project-1.png',
+    defaultImage: 'FIFW-35.png',
+    defaultAlt: 'A dark granite headstone with a vase of yellow flowers on each side, on a gold circle',
     tags: ['cemeteries', ...COMMON_TAGS],
     title: 'Cemetery Showcase: {{name}}',
     alt: "Cemeterist Project graphic for this week's Cemetery Showcase",
     body: `## Cemetery Showcase: {{name}}
-![{{imageAlt}}]({{imageUrl}})
-This week's Cemetery Showcase features the [{{name}}]({{studyUrl}}) category on WikiTree. The category is part of the work of the [Cemeterist Project]({{projectUrl}}), which documents the final resting places of our ancestors.
+![{{imageAlt}}]({{imageUrl}}){right} This week's Cemetery Showcase features the [{{name}}]({{studyUrl}}) category on WikiTree. The category is part of the work of the [Cemeterist Project]({{projectUrl}}), which documents the final resting places of our ancestors.
 {{spaceLine?}}
 {{aboutLine?}}
 {{profilesSentence}} {{surnamesLine?}} Are you related or connected to anyone buried here? Browse the [category]({{studyUrl}}) to see who you might find.
@@ -669,10 +680,10 @@ function surnameList(text) {
   return clean(text).split(',').map(clean).filter((s) => s && !seen.has(s.toLowerCase()) && seen.add(s.toLowerCase()));
 }
 
-function surnamesLine(text) {
+function surnamesLine(text, lead = 'Families buried here include') {
   const names = surnameList(text);
   if (!names.length) return '';
-  return names.length === 1 ? `Families buried here include the ${names[0]} family.` : `Families buried here include ${joinList(names)}.`;
+  return names.length === 1 ? `${lead} the ${names[0]} family.` : `${lead} ${joinList(names)}.`;
 }
 
 /** "This study is led by [Robinson-27225](address)." Only WikiTree IDs (Surname-123) become links; anything else is reported. */
@@ -704,6 +715,7 @@ function g2gPost(kind, fields = {}) {
 
   const slots = { projectUrl: spec.projectUrl };
   let page = '';
+  let placeTags = []; // ONS: tags from the most common birthplaces
   let cemeterySpace = ''; // the cemetery's own Space page, for G2G's ID/URL box (a category does not work there)
   if (kind === 'ons') {
     page = pageFromUrl(link) || `Space:${underscored(name)}_Name_Study`;
@@ -712,6 +724,7 @@ function g2gPost(kind, fields = {}) {
     const earliest = clean(fields.earliest);
     if (earliest && !/^\d{4}$/.test(earliest)) notes.push('The earliest birth year should be four digits, such as 1612, so it was left out.');
     const places = clean(fields.countries).split(',').map(clean).filter(Boolean);
+    placeTags = places.slice(0, 2).map(tagify).filter(Boolean); // the two most common birthplaces are tags too
     const facts = [
       /^\d{4}$/.test(earliest) ? `The earliest ${name} birth on WikiTree is from ${earliest}.` : '',
       places.length ? `Common birthplaces include ${listPhrase(places)}.` : '',
@@ -742,18 +755,21 @@ function g2gPost(kind, fields = {}) {
       leaderLine: leaderLine(fields.leaders, notes),
       startedSentence: clean(fields.started) ? `This study was started on WikiTree in ${clean(fields.started)}.` : '',
       placeFacts,
+      surnamesLine: surnamesLine(fields.surnames, 'Families in this study include'),
     });
   } else if (kind === 'projects') {
     page = pageFromUrl(link) || `Project:${underscored(name)}`;
     const join = clean(fields.join);
     if (join && !isUrl(join)) notes.push('The project join post link is not a web address, so it was left out.');
     slots.joinUrl = isUrl(join) ? join.replace(/\(/g, '%28').replace(/\)/g, '%29') : '';
+    // The project page's own sentence about its welcome post wins ("Answer our [G2G welcome post](...) to join the Portugal project and get a badge.").
+    const pageLine = clean(fields.joinLine);
     Object.assign(slots, {
       display,
       studyUrl: link || wikiUrl(page),
-      joinLine: isUrl(join) ? `Say hello in the project's [G2G welcome post](${slots.joinUrl}).` : '',
+      joinLine: pageLine || (isUrl(join) ? `Answer our [G2G welcome post](${slots.joinUrl}) to join the ${display} project and get a badge.` : ''),
     });
-    if (!isUrl(join)) notes.push("No G2G join or welcome post for the project was given, so the post points to the project page only.");
+    if (!slots.joinLine) notes.push("No G2G join or welcome post for the project was given, so the post points to the project page only.");
   } else {
     page = pageFromUrl(link) || `Category:${underscored(name)}`;
     const phrase = countPhrase(fields.profiles);
@@ -780,14 +796,18 @@ function g2gPost(kind, fields = {}) {
   slots.aboutLine = clean(fields.about);
 
   const file = clean(fields.image) || spec.defaultImage;
+  const isDefault = file === spec.defaultImage;
   const url = imageUrl(file);
   if (!url) notes.push(file ? `"${file}" does not look like a WikiTree image file name (for example Steve_s_Tools-50.png), so the picture was left out.` : 'No picture: type the WikiTree image file name (for example DBAZ-66.png).');
-  const alt = clean(fields.imageAlt) || fillTemplate(spec.alt, { surname: name, place: name, display, name }).text;
+  const alt = clean(fields.imageAlt) || (isDefault && spec.defaultAlt) || fillTemplate(spec.alt, { surname: name, place: name, display, name }).text;
+  if (url && !clean(fields.imageAlt) && !isDefault && kind === 'projects') notes.push('No description (alt text) was given for this project\'s picture. It is on the Project Showcase tab of the schedule sheet, in the "Alt text" column.');
   slots.imageUrl = url;
   slots.imageAlt = alt;
   slots.socialList = socialList(kind, fields.social || {}, notes);
 
-  const body = fillTemplate(spec.body.split('\n').filter((l) => url || !l.startsWith('![')).join('\n'), slots);
+  // No picture: the picture's own line goes, and a picture at the start of a paragraph is taken off its front.
+  const bodySource = spec.body.split('\n').filter((l) => url || !/^!\[[^\]]*\]\([^)]*\)$/.test(l)).map((l) => (url ? l : l.replace(/^!\[[^\]]*\]\([^)]*\)\{right\}\s*/, ''))).join('\n');
+  const body = fillTemplate(bodySource, slots);
   let title = fillTemplate(spec.title, slots);
   if (title.text.length > 60 && spec.titleShort) {
     const short = fillTemplate(spec.titleShort, slots);
@@ -803,12 +823,18 @@ function g2gPost(kind, fields = {}) {
   // "New Zealand, England" (with a comma) is two tags; "new_zealand england" (no comma) is split at the spaces, as G2G does.
   const typedTags = clean(fields.tags);
   const extra = (typedTags.includes(',') ? typedTags.split(',') : typedTags.split(' ')).map(tagify).filter(Boolean);
-  // ONS: the surname. Cemeteries: the two best-represented surnames (the first two in the surnames box).
-  const own = kind === 'ons' ? [tagify(name)] : kind === 'cemeteries' ? surnameList(fields.surnames).map(tagify).filter(Boolean).slice(0, 2) : [];
-  const tags = [...new Set([...spec.tags, ...(kind === 'cemeteries' ? [...extra, ...own] : [...own, ...extra])].filter(Boolean))]; // a cemetery: location, then surnames
+  // ONS: the surname, then the two most common birthplaces. Cemeteries: the two best-represented surnames (the first two in the surnames
+  // box). One Place Studies: the three best-represented surnames. A place or cemetery has its location tag first, then the surnames.
+  const surnameTags = surnameList(fields.surnames).map(tagify).filter(Boolean);
+  let tags;
+  if (kind === 'ons') tags = [...spec.tags, tagify(name), ...placeTags, ...extra];
+  else if (kind === 'cemeteries') tags = [...spec.tags, ...extra, ...surnameTags.slice(0, 2)];
+  else if (kind === 'ops') tags = [...spec.tags, ...extra, ...surnameTags.slice(0, 3)];
+  else tags = [...spec.tags, ...extra];
+  tags = [...new Set(tags.filter(Boolean))];
   if (kind === 'cemeteries' && !extra.length) notes.push('Add the location tag (the Look up button fills it in): the most specific place with a geographical WikiTree project, such as texas or canada, or else the country. Use underscores for spaces.');
-  else if (kind === 'ops' && !extra.length) notes.push('Add the country or region as an extra tag (the earlier posts had one, such as new_zealand or england). Use underscores for spaces.');
-  if (kind === 'projects') notes.push('Tags for the Project Showcase are a best guess (projects, social_media, wikitree_love). Change them if the project has its own tag.');
+  else if (kind === 'ops' && !extra.length) notes.push('Add the country or region as an extra tag (the Look up button fills it in): the most specific place with a geographical WikiTree project, such as new_zealand or england. Use underscores for spaces.');
+  if (kind === 'projects' && !extra.length) notes.push("No G2G tag for the project was given. It is on the Project Showcase tab of the schedule sheet, in the \"G2G tag\" column (the tag the project page tells members to follow). Add it here.");
   if (kind === 'cemeteries') notes.push(cemeterySpace ? "The WikiTree ID/URL box gets the cemetery's Space page. G2G does not accept the category there (tested with Mount Pleasant Cemetery)." : 'Leave the WikiTree ID/URL box empty: G2G does not accept a category there (tested with Mount Pleasant Cemetery), and no Space page for the cemetery was given.');
   if (kind === 'projects') notes.push('Leave the WikiTree ID/URL box empty: G2G does not accept a project page there.');
   notes.push('The picture comes from WikiTree by address. If it does not appear after you paste, use the editor\'s picture button with the address shown under "Picture".');
@@ -1174,6 +1200,149 @@ async function lookupCemeteryPlaces(name, fetchFn = (...args) => fetch(...args))
   }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------
+// When a study started, from its Space page on WikiTree (the WikiTree API, https://api.wikitree.com, which a page on
+// apps.wikitree.com may read: it is public data and the call sends no login). The date is the day the Space page was created.
+// A page that was renamed or merged from an older study page can be newer than the study. WikiTree leaves the old page behind as
+// a redirect ("#REDIRECT [[Space:New_name]]"), so the older pages are found and counted only when they redirect to this page:
+// pages named in this page's own text that look like the same study, the other usual names, and, for a place, the same name
+// without its last parts ("122-124 Columbia Heights" for "122-124 Columbia Heights, Brooklyn, New York"). The earliest date
+// wins, and the page it came from is reported so the leader can check it. A page that merely has a similar name is never used.
+
+const API = 'https://api.wikitree.com/api.php';
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "20190805200701" to { iso: '2019-08-05', label: 'Aug 2019' }; null for anything else. */
+function createdLabel(stamp) {
+  const m = String(stamp || '').match(/^(\d{4})(\d{2})(\d{2})/);
+  if (!m || Number(m[2]) < 1 || Number(m[2]) > 12) return null;
+  return { iso: `${m[1]}-${m[2]}-${m[3]}`, label: `${MONTHS[Number(m[2]) - 1]} ${m[1]}` };
+}
+
+const spaceKey = (page) => String(page || '').trim().replace(/ /g, '_');
+const sameKey = (a, b) => spaceKey(a).toLowerCase() === spaceKey(b).toLowerCase();
+const plainWords = (s) => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/** The page a redirect page points to ("#REDIRECT [[Space:New_name]]" gives "Space:New_name"); '' for any other text. */
+function redirectTarget(bio) {
+  const m = /^\s*#REDIRECT\s*\[\[([^\]|#]+)/i.exec(String(bio || ''));
+  return m ? spaceKey(m[1]) : '';
+}
+
+/** The other Space pages named in a page's text that look like the same study: they name it ("Peasley") and say "Study". */
+function olderStudyPages(bio, name, own) {
+  const first = plainWords(name).split(' ')[0];
+  if (!first) return [];
+  const found = [];
+  for (const m of String(bio || '').matchAll(/\[\[(Space:[^\]|#]+)/gi)) {
+    const page = spaceKey(m[1]);
+    const words = plainWords(page.replace(/^Space:/i, ''));
+    if (page !== own && /\bstudy\b/.test(words) && words.split(' ').includes(first) && !found.includes(page)) found.push(page);
+  }
+  return found.slice(0, 3);
+}
+
+/**
+ * The other usual page names for a study, from its page name: "Peasley" gives Space:Peasley_One_Name_Study and the like. A place
+ * also gives its name without the last parts, so "122-124 Columbia Heights, Brooklyn, New York" gives
+ * "122-124 Columbia Heights, Brooklyn" and "122-124 Columbia Heights".
+ */
+function variantPages(kind, name) {
+  const n = spaceKey(name);
+  const own = kind === 'ons' ? `Space:${n}_Name_Study` : `Space:${n}_One_Place_Study`;
+  if (kind === 'ons') return { own, others: [`Space:${n}_One_Name_Study`, `Space:${n}_One-Name_Study`, `Space:${n}_Surname_Study`] };
+  const parts = String(name || '').split(',').map((x) => spaceKey(x)).filter(Boolean);
+  const shorter = [];
+  for (let i = parts.length - 1; i >= 1; i -= 1) shorter.push(`Space:${parts.slice(0, i).join(',_')}_One_Place_Study`);
+  return { own, others: [`Space:${n}_Place_Study`, `Space:${n}_One-Place_Study`, ...shorter.slice(0, 3)] };
+}
+
+// The API gives a page's text ("bio") only when all fields are asked for (fields=*); naming it alone returns nothing.
+async function apiProfile(page, fetchFn) {
+  const res = await fetchFn(`${API}?action=getProfile&appId=ShowcasePicker&key=${encodeURIComponent(page)}&fields=*`);
+  if (!res.ok) throw new Error('not ok');
+  const json = await res.json();
+  const row = Array.isArray(json) ? json[0] : null;
+  if (!row || !row.profile || !row.profile.Created) return null; // no such page
+  const bio = String(row.profile.bio || '');
+  return { page: String(row.page_name || page), created: createdLabel(row.profile.Created), categories: row.profile.Categories || [], bio, redirect: redirectTarget(bio) };
+}
+
+/**
+ * When the study started and which category it has. kind: 'ons' | 'ops'. `page` is the study's Space page ("Space:Peasley_Name_Study");
+ * empty uses the usual name. If that page is itself a redirect, its target is the study's page. Always resolves to
+ * { ok, found, started, startedIso, from, checked, category, error }: `from` is the page the date came from, `checked` lists every
+ * page counted (page and date), `category` is the study's own category (for a One Place Study, the "... One Place Study" category).
+ */
+async function lookupStudyStart(kind, name, page = '', fetchFn = (...args) => fetch(...args)) {
+  const words = String(name || '').trim();
+  if (!words) return { ok: false, error: 'Type the name first.' };
+  const main = spaceKey(page) || variantPages(kind, words).own;
+  const failed = { ok: false, error: 'WikiTree did not answer for the date the study started. Type it in by hand, or try again in a minute.' };
+  const pause = () => new Promise((r) => setTimeout(r, 250));
+  try {
+    let current = await apiProfile(main, fetchFn);
+    if (!current) return { ok: true, found: false, checked: [], error: '' };
+    const counted = [current];
+    if (current.redirect) { // the link given is an old name: the study's page is where it points
+      const target = await apiProfile(current.redirect, fetchFn);
+      if (target && !target.redirect) current = target;
+      else if (target) counted.push(target);
+      if (current !== counted[0]) counted.push(current);
+    }
+    // The page's own name, without "Space:" and the ending, is what the other names are made from.
+    const ending = kind === 'ons' ? /_(One_)?Name_Study$/i : /_One_Place_Study$/i;
+    const base = current.page.replace(/^Space:/i, '').replace(ending, '').replace(/_/g, ' ');
+    const { others } = variantPages(kind, base);
+    const tried = new Set(counted.map((c) => c.page.toLowerCase()));
+    const candidates = [...new Set([...olderStudyPages(current.bio, base, current.page.replace(/ /g, '_')), ...variantPages(kind, words).others, ...others])]
+      .filter((c) => !tried.has(c.toLowerCase()) && !sameKey(c, current.page));
+    for (const c of candidates) {
+      await pause();
+      const info = await apiProfile(c, fetchFn);
+      if (info && info.created && info.redirect && sameKey(info.redirect, current.page)) counted.push(info);
+    }
+    const dated = counted.filter((f) => f.created).sort((a, b) => a.created.iso.localeCompare(b.created.iso));
+    if (!dated.length) return { ok: true, found: false, checked: [] };
+    const category = (current.categories.find((c) => (kind === 'ons' ? /Name_Study$/i : /One_Place_Study$/i).test(c)) || '').replace(/_/g, ' ');
+    return {
+      ok: true, found: true, started: dated[0].created.label, startedIso: dated[0].created.iso, from: dated[0].page,
+      checked: counted.map((f) => ({ page: f.page, created: f.created && f.created.iso })), category,
+    };
+  } catch {
+    return failed;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Where a One Place Study is, for its location tag: the places named by the parents of its category on WikiTree+
+// ("Chatham Islands One Place Study" has the parents "Chatham Islands, New Zealand" and "New Zealand, Place Studies").
+
+/** The places above a One Place Study category, from WikiTree+'s parent list ("a;b;c"), without the ", Place Studies" endings. */
+function studyPlaces(parent) {
+  return String(parent || '').split(';')
+    .map((p) => p.trim().replace(/,\s*(Place Studies|Places|Cemeteries)$/i, '').trim())
+    .filter((p) => p && !/^(Community|One Place Studies)$/i.test(p));
+}
+
+/** Always resolves to { ok, places, error }. */
+async function lookupStudyPlaces(categoryName, fetchFn = (...args) => fetch(...args)) {
+  const words = String(categoryName || '').replace(/^Category:/i, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!words) return { ok: false, places: [], error: 'No category name for the study.' };
+  try {
+    const res = await fetchFn(`${CIB}?Query=${encodeURIComponent(words)}&cib=category`);
+    if (!res.ok) throw new Error('not ok');
+    const json = await res.json();
+    const list = json && json.response && json.response.categories;
+    if (!Array.isArray(list)) throw new Error('no list');
+    const key = categoryKey(words);
+    const c = list.find((x) => categoryKey(x.category) === key);
+    return { ok: true, places: c ? studyPlaces(c.parent) : [] };
+  } catch {
+    return { ok: false, places: [], error: 'WikiTree+ did not answer for the location. Type the location tag in by hand, or try again in a minute.' };
+  }
+}
+
 // ---- js/sheetlinks.js
 // Reads the day's row of the Social Media Post Schedule sheet for the G2G post page: the links to that day's social posts (which the
 // Social Scheduler writes there after the posts go out) and, when the form has no name yet, the name of the study, project, or cemetery.
@@ -1204,12 +1373,17 @@ const LINK_HEADERS = {
   'YouTube link': 'youtube',
 };
 
+/** Per showcase, other columns of the day's row that fill form boxes: header -> form key. Only the Project Showcase tab has any. */
+const EXTRA_HEADERS = {
+  projects: { 'Alt text': 'imageAlt', 'Join line': 'joinLine', 'G2G tag': 'tags' },
+};
+
 const isLink = (s) => /^https?:\/\/\S+$/i.test(String(s || '').trim());
 const norm = (s) => String(s || '').trim().toLowerCase();
 
 /**
  * Finds the row for a date in a tab's CSV text.
- * Returns { ok, found, date, name, links, updated, tab } (found is false when no row has that date), or { ok: false, error }.
+ * Returns { ok, found, date, name, links, extra, updated, tab } (found is false when no row has that date), or { ok: false, error }.
  */
 function findSheetRow(kind, csvText, iso) {
   const spec = SHEET_TABS[kind];
@@ -1220,7 +1394,7 @@ function findSheetRow(kind, csvText, iso) {
   if (dateAt < 0) return { ok: false, error: `The "${spec.tab}" tab has no "${spec.dateHeader}" column.` };
   const nameAt = header.indexOf(norm(spec.nameHeader));
   const row = rows.slice(1).find((r) => normalizeDate(r[dateAt]) === iso);
-  if (!row) return { ok: true, found: false, tab: spec.tab, links: {}, name: '' };
+  if (!row) return { ok: true, found: false, tab: spec.tab, links: {}, extra: {}, name: '' };
   const links = {};
   for (const [head, key] of Object.entries(LINK_HEADERS)) {
     const at = header.indexOf(norm(head));
@@ -1228,7 +1402,14 @@ function findSheetRow(kind, csvText, iso) {
     if (isLink(value)) links[key] = value;
   }
   const updatedAt = header.indexOf('links updated');
+  const extra = {};
+  for (const [head, key] of Object.entries(EXTRA_HEADERS[kind] || {})) {
+    const at = header.indexOf(norm(head));
+    const value = at >= 0 ? String(row[at] || '').trim() : '';
+    if (value) extra[key] = value;
+  }
   return {
+    extra,
     ok: true,
     found: true,
     tab: spec.tab,
@@ -1281,23 +1462,29 @@ const FIELDS = {
     { key: 'profiles', label: 'Profiles on WikiTree (optional)', ph: '2287', help: 'The post says "almost" or "more than", rounded for you. Empty leaves the number out.' },
     EARLIEST_FIELD('Earliest birth year for this surname (optional)'),
     { key: 'countries', label: 'Common birthplaces (optional)', ph: 'Scotland, Canada, United States', help: 'Countries, separated by commas, most common first. The Look up button fills in the top three.' },
-    { key: 'started', label: 'Study started on WikiTree (optional)', ph: 'Oct 2018' },
+    { key: 'started', label: 'Study started on WikiTree (optional)', ph: 'Oct 2018', help: 'The month the study\'s Space page was created. The Look up button fills this in (if the page was made from an older study page, the older date).' },
     LEADERS_FIELD,
-    ABOUT_FIELD, linkField('Name study page', 'Space:Surname_Name_Study'), imageField('Steve_s_Tools-50.png'), ALT_FIELD, TAGS_FIELD,
+    ABOUT_FIELD, linkField('Name study page', 'Space:Surname_Name_Study'), imageField('Steve_s_Tools-50.png'), ALT_FIELD,
+    { key: 'tags', label: 'Extra tags (optional)', ph: 'new_zealand', help: 'The surname and the first two common birthplaces are tags already. Add others separated by commas, or with underscores and spaces.' },
   ],
   ops: [
     { key: 'name', label: 'Place, as on its Space page', required: true, ph: 'Tataraimaka, Taranaki' },
     { lookup: true },
     { key: 'profiles', label: 'Profiles with a birth, death, or marriage there (optional)', ph: '1850', help: 'The post says "almost" or "more than", rounded for you. The Look up button fills this in.' },
     EARLIEST_FIELD('Earliest birth year in this place (optional)'),
-    { key: 'started', label: 'Study started on WikiTree (optional)', ph: 'Mar 2021' },
+    { key: 'started', label: 'Study started on WikiTree (optional)', ph: 'Mar 2021', help: 'The month the study\'s Space page was created. The Look up button fills this in (if the page was made from an older study page, the older date).' },
     LEADERS_FIELD,
-    ABOUT_FIELD, linkField('Space page', 'Space:Place_One_Place_Study'), imageField('OPS_Images-4.png'), ALT_FIELD, TAGS_FIELD,
+    { key: 'surnames', label: 'Top surnames (optional)', ph: 'Smith, Martinez, Moore, Davis, Trujillo', help: 'Up to five, separated by commas, most profiles first. The post says "Families in this study include …", and the first three become tags. The Look up button fills this in from the study category.' },
+    ABOUT_FIELD, linkField('Space page', 'Space:Place_One_Place_Study'), imageField('FIFW-49.png'), ALT_FIELD,
+    { key: 'tags', label: 'Location tag (optional)', ph: 'new_zealand', help: 'The most specific place with a geographical WikiTree project, using that project\'s G2G tag (a state such as texas, or a country such as canada); a country with no project gets its own name. The Look up button fills this in. Separate more tags with commas.' },
   ],
   projects: [
     { key: 'name', label: 'Project name', required: true, ph: 'Puritan_Great_Migration', help: 'As in its page address (underscores are fine).' },
     { key: 'display', label: 'Name as shown (optional)', ph: 'Puritan Great Migration' },
-    ABOUT_FIELD, linkField('Project page', 'Project:Name'), imageField(''), { key: 'join', label: "Project's G2G welcome or join post link (optional)", ph: 'https://www.wikitree.com/g2g/…' }, ALT_FIELD, TAGS_FIELD,
+    ABOUT_FIELD, linkField('Project page', 'Project:Name'), imageField(''), ALT_FIELD,
+    { key: 'joinLine', label: "The project page's join sentence (optional)", area: true, ph: 'Answer our [G2G welcome post](https://www.wikitree.com/g2g/2111837) to join the Portugal project and get a badge.', help: 'The sentence from the project page about its G2G welcome post, with the link written as [text](address). It comes from the Join line column of the Project Showcase tab.' },
+    { key: 'join', label: "Project's G2G welcome or join post link (optional)", ph: 'https://www.wikitree.com/g2g/…', help: 'Only used when there is no join sentence above: the post then says "Answer our G2G welcome post to join the … project and get a badge."' },
+    { key: 'tags', label: "The project's G2G tag (optional)", ph: 'portugal', help: 'The tag the project page tells members to follow. It comes from the G2G tag column of the Project Showcase tab.' },
   ],
   cemeteries: [
     { key: 'name', label: 'Cemetery category name', required: true, ph: 'Nightingale Cemetery, Godalming, Surrey' },
@@ -1312,7 +1499,7 @@ const FIELDS = {
 
 // A leader can open the page with the form already filled in (the Showcase Picker does this): ?kind=ons&name=MacFarlane&profiles=2287
 const params = new URLSearchParams(location.search);
-const KEYS = ['name', 'display', 'spacePage', 'surnames', 'profiles', 'started', 'leaders', 'earliest', 'countries', 'about', 'link', 'image', 'imageAlt', 'join', 'tags'];
+const KEYS = ['name', 'display', 'spacePage', 'surnames', 'profiles', 'started', 'leaders', 'earliest', 'countries', 'about', 'link', 'image', 'imageAlt', 'join', 'joinLine', 'tags'];
 
 function load() {
   let saved = {};
@@ -1433,9 +1620,20 @@ async function loadSheet(kind) {
         came[s.key] = link;
       }
     }
+    // Alt text, join sentence, and G2G tag of a project: filled when the box is empty, or still holds what the sheet gave last time.
+    const extras = [];
+    for (const [key, value] of Object.entries(r.extra || {})) {
+      const mark = `x:${key}`;
+      if (!(v[key] || '').trim() || v[key] === came[mark]) {
+        if (v[key] !== value) extras.push(key === 'imageAlt' ? 'picture description' : key === 'joinLine' ? 'join sentence' : 'G2G tag');
+        v[key] = value;
+        came[mark] = value;
+      }
+    }
     v.fromSheet = came;
     let named = '';
     if (r.name && !(v.name || '').trim()) { v.name = r.name; named = ` The name "${r.name}" came from the sheet.`; }
+    if (extras.length) named += ` Also filled in from the sheet: ${extras.join(', ')}.`;
     const have = Object.keys(r.links).length;
     message = have
       ? `Read the ${r.tab} row for ${formatDate(iso)}: ${have} post link${have === 1 ? '' : 's'}${filled.length ? `, filled in: ${filled.join(', ')}` : ', all already in the form'}.${r.updated ? ` Links updated ${r.updated}.` : ''}${named}`
@@ -1569,9 +1767,47 @@ async function runLookup(kind) {
       message += ` Coordinator from the surname page: ${c.coordinators.map((x) => `${x.name} (${x.id})`).join(' and ')}.`;
     }
   }
+  message += await runStudyLookup(kind, name, v);
   lookups[kind] = { busy: false, message };
   save();
   if (state.tab === kind) renderAll();
+}
+
+/**
+ * The rest of the look-up for a name study or place study: when it started (from its Space page), and for a place study its top
+ * surnames and where it is (from its category). Fills only empty boxes. Returns the words to add to the message.
+ */
+async function runStudyLookup(kind, name, v) {
+  let message = '';
+  const typedPage = pageFromUrl((v.link || '').trim());
+  const s = await lookupStudyStart(kind, name, typedPage);
+  if (!s.ok) message += ` ${s.error}`;
+  else if (!s.found) message += ` The Space page for the study was not found, so the start date was left empty (type it in, or give the page's link above and look up again).`;
+  else {
+    const others = s.checked.filter((c) => c.page !== s.from).map((c) => `${c.page.replace(/_/g, ' ')} (${c.created || 'no date'})`);
+    const via = `${s.from.replace(/_/g, ' ')} was created ${s.startedIso}${others.length ? `; also looked at ${others.join(', ')}` : ''}`;
+    if (String(v.started || '').trim()) message += ` The start date box was kept as it was (${via}, so ${s.started}).`;
+    else { v.started = s.started; message += ` Study started ${s.started} (${via}).`; }
+  }
+  if (kind === 'ops') {
+    const category = (s.ok && s.found && s.category) || `${name} One Place Study`;
+    const top = await lookupCategorySurnames(category);
+    if (!top.ok) message += ` ${top.error}`;
+    else if (top.partial) message += ` The study category is too big (${top.found.toLocaleString('en-US')} profiles) to count surnames here; type them in by hand if you like.`;
+    else if (!top.surnames.length) message += ` No surnames could be counted for the category "${category}".`;
+    else if (String(v.surnames || '').trim()) message += ` The surnames box was kept as it was (WikiTree+ suggests ${top.surnames.map((x) => x.surname).join(', ')}).`;
+    else { v.surnames = top.surnames.map((x) => x.surname).join(', '); message += ` Top surnames: ${top.surnames.map((x) => `${x.surname} (${x.count})`).join(', ')}.`; }
+    const where = await lookupStudyPlaces(category);
+    const loc = where.ok ? locationTag(where.places) : null;
+    if (!where.ok) message += ` ${where.error}`;
+    else if (!loc) message += ' WikiTree+ does not say where this study is, so add the location tag by hand.';
+    else {
+      const why = loc.project ? `the ${loc.project} project's tag` : 'the country, which has no project of its own';
+      if (String(v.tags || '').trim()) message += ` The location tag box was kept as it was (WikiTree+ suggests ${loc.tag}, ${why}).`;
+      else { v.tags = loc.tag; message += ` Location tag: ${loc.tag} (${why}).`; }
+    }
+  }
+  return message;
 }
 
 let current = null; // the post last drawn, so the Copy buttons copy exactly what is on screen

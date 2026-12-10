@@ -321,3 +321,146 @@ export async function lookupCemeteryPlaces(name, fetchFn = (...args) => fetch(..
     return { ok: false, places: [], error: 'WikiTree+ did not answer for the location. Type the location tag in by hand, or try again in a minute.' };
   }
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// When a study started, from its Space page on WikiTree (the WikiTree API, https://api.wikitree.com, which a page on
+// apps.wikitree.com may read: it is public data and the call sends no login). The date is the day the Space page was created.
+// A page that was renamed or merged from an older study page can be newer than the study. WikiTree leaves the old page behind as
+// a redirect ("#REDIRECT [[Space:New_name]]"), so the older pages are found and counted only when they redirect to this page:
+// pages named in this page's own text that look like the same study, the other usual names, and, for a place, the same name
+// without its last parts ("122-124 Columbia Heights" for "122-124 Columbia Heights, Brooklyn, New York"). The earliest date
+// wins, and the page it came from is reported so the leader can check it. A page that merely has a similar name is never used.
+
+const API = 'https://api.wikitree.com/api.php';
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "20190805200701" to { iso: '2019-08-05', label: 'Aug 2019' }; null for anything else. */
+export function createdLabel(stamp) {
+  const m = String(stamp || '').match(/^(\d{4})(\d{2})(\d{2})/);
+  if (!m || Number(m[2]) < 1 || Number(m[2]) > 12) return null;
+  return { iso: `${m[1]}-${m[2]}-${m[3]}`, label: `${MONTHS[Number(m[2]) - 1]} ${m[1]}` };
+}
+
+const spaceKey = (page) => String(page || '').trim().replace(/ /g, '_');
+const sameKey = (a, b) => spaceKey(a).toLowerCase() === spaceKey(b).toLowerCase();
+const plainWords = (s) => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/** The page a redirect page points to ("#REDIRECT [[Space:New_name]]" gives "Space:New_name"); '' for any other text. */
+export function redirectTarget(bio) {
+  const m = /^\s*#REDIRECT\s*\[\[([^\]|#]+)/i.exec(String(bio || ''));
+  return m ? spaceKey(m[1]) : '';
+}
+
+/** The other Space pages named in a page's text that look like the same study: they name it ("Peasley") and say "Study". */
+export function olderStudyPages(bio, name, own) {
+  const first = plainWords(name).split(' ')[0];
+  if (!first) return [];
+  const found = [];
+  for (const m of String(bio || '').matchAll(/\[\[(Space:[^\]|#]+)/gi)) {
+    const page = spaceKey(m[1]);
+    const words = plainWords(page.replace(/^Space:/i, ''));
+    if (page !== own && /\bstudy\b/.test(words) && words.split(' ').includes(first) && !found.includes(page)) found.push(page);
+  }
+  return found.slice(0, 3);
+}
+
+/**
+ * The other usual page names for a study, from its page name: "Peasley" gives Space:Peasley_One_Name_Study and the like. A place
+ * also gives its name without the last parts, so "122-124 Columbia Heights, Brooklyn, New York" gives
+ * "122-124 Columbia Heights, Brooklyn" and "122-124 Columbia Heights".
+ */
+export function variantPages(kind, name) {
+  const n = spaceKey(name);
+  const own = kind === 'ons' ? `Space:${n}_Name_Study` : `Space:${n}_One_Place_Study`;
+  if (kind === 'ons') return { own, others: [`Space:${n}_One_Name_Study`, `Space:${n}_One-Name_Study`, `Space:${n}_Surname_Study`] };
+  const parts = String(name || '').split(',').map((x) => spaceKey(x)).filter(Boolean);
+  const shorter = [];
+  for (let i = parts.length - 1; i >= 1; i -= 1) shorter.push(`Space:${parts.slice(0, i).join(',_')}_One_Place_Study`);
+  return { own, others: [`Space:${n}_Place_Study`, `Space:${n}_One-Place_Study`, ...shorter.slice(0, 3)] };
+}
+
+// The API gives a page's text ("bio") only when all fields are asked for (fields=*); naming it alone returns nothing.
+async function apiProfile(page, fetchFn) {
+  const res = await fetchFn(`${API}?action=getProfile&appId=ShowcasePicker&key=${encodeURIComponent(page)}&fields=*`);
+  if (!res.ok) throw new Error('not ok');
+  const json = await res.json();
+  const row = Array.isArray(json) ? json[0] : null;
+  if (!row || !row.profile || !row.profile.Created) return null; // no such page
+  const bio = String(row.profile.bio || '');
+  return { page: String(row.page_name || page), created: createdLabel(row.profile.Created), categories: row.profile.Categories || [], bio, redirect: redirectTarget(bio) };
+}
+
+/**
+ * When the study started and which category it has. kind: 'ons' | 'ops'. `page` is the study's Space page ("Space:Peasley_Name_Study");
+ * empty uses the usual name. If that page is itself a redirect, its target is the study's page. Always resolves to
+ * { ok, found, started, startedIso, from, checked, category, error }: `from` is the page the date came from, `checked` lists every
+ * page counted (page and date), `category` is the study's own category (for a One Place Study, the "... One Place Study" category).
+ */
+export async function lookupStudyStart(kind, name, page = '', fetchFn = (...args) => fetch(...args)) {
+  const words = String(name || '').trim();
+  if (!words) return { ok: false, error: 'Type the name first.' };
+  const main = spaceKey(page) || variantPages(kind, words).own;
+  const failed = { ok: false, error: 'WikiTree did not answer for the date the study started. Type it in by hand, or try again in a minute.' };
+  const pause = () => new Promise((r) => setTimeout(r, 250));
+  try {
+    let current = await apiProfile(main, fetchFn);
+    if (!current) return { ok: true, found: false, checked: [], error: '' };
+    const counted = [current];
+    if (current.redirect) { // the link given is an old name: the study's page is where it points
+      const target = await apiProfile(current.redirect, fetchFn);
+      if (target && !target.redirect) current = target;
+      else if (target) counted.push(target);
+      if (current !== counted[0]) counted.push(current);
+    }
+    // The page's own name, without "Space:" and the ending, is what the other names are made from.
+    const ending = kind === 'ons' ? /_(One_)?Name_Study$/i : /_One_Place_Study$/i;
+    const base = current.page.replace(/^Space:/i, '').replace(ending, '').replace(/_/g, ' ');
+    const { others } = variantPages(kind, base);
+    const tried = new Set(counted.map((c) => c.page.toLowerCase()));
+    const candidates = [...new Set([...olderStudyPages(current.bio, base, current.page.replace(/ /g, '_')), ...variantPages(kind, words).others, ...others])]
+      .filter((c) => !tried.has(c.toLowerCase()) && !sameKey(c, current.page));
+    for (const c of candidates) {
+      await pause();
+      const info = await apiProfile(c, fetchFn);
+      if (info && info.created && info.redirect && sameKey(info.redirect, current.page)) counted.push(info);
+    }
+    const dated = counted.filter((f) => f.created).sort((a, b) => a.created.iso.localeCompare(b.created.iso));
+    if (!dated.length) return { ok: true, found: false, checked: [] };
+    const category = (current.categories.find((c) => (kind === 'ons' ? /Name_Study$/i : /One_Place_Study$/i).test(c)) || '').replace(/_/g, ' ');
+    return {
+      ok: true, found: true, started: dated[0].created.label, startedIso: dated[0].created.iso, from: dated[0].page,
+      checked: counted.map((f) => ({ page: f.page, created: f.created && f.created.iso })), category,
+    };
+  } catch {
+    return failed;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Where a One Place Study is, for its location tag: the places named by the parents of its category on WikiTree+
+// ("Chatham Islands One Place Study" has the parents "Chatham Islands, New Zealand" and "New Zealand, Place Studies").
+
+/** The places above a One Place Study category, from WikiTree+'s parent list ("a;b;c"), without the ", Place Studies" endings. */
+export function studyPlaces(parent) {
+  return String(parent || '').split(';')
+    .map((p) => p.trim().replace(/,\s*(Place Studies|Places|Cemeteries)$/i, '').trim())
+    .filter((p) => p && !/^(Community|One Place Studies)$/i.test(p));
+}
+
+/** Always resolves to { ok, places, error }. */
+export async function lookupStudyPlaces(categoryName, fetchFn = (...args) => fetch(...args)) {
+  const words = String(categoryName || '').replace(/^Category:/i, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!words) return { ok: false, places: [], error: 'No category name for the study.' };
+  try {
+    const res = await fetchFn(`${CIB}?Query=${encodeURIComponent(words)}&cib=category`);
+    if (!res.ok) throw new Error('not ok');
+    const json = await res.json();
+    const list = json && json.response && json.response.categories;
+    if (!Array.isArray(list)) throw new Error('no list');
+    const key = categoryKey(words);
+    const c = list.find((x) => categoryKey(x.category) === key);
+    return { ok: true, places: c ? studyPlaces(c.parent) : [] };
+  } catch {
+    return { ok: false, places: [], error: 'WikiTree+ did not answer for the location. Type the location tag in by hand, or try again in a minute.' };
+  }
+}
