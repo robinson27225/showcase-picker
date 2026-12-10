@@ -65,6 +65,24 @@ test('data: built from the sheets and the board, cached in pieces under 100 KB, 
   assert.equal(s.calls.fetch, fetched + 3);
 });
 
+test('continents: WikiTree+ is asked only when needed, once per refresh, and a failure is a warning, not an error', () => {
+  const s = sandbox();
+  const first = s.post({ action: 'data', code });
+  assert.equal(s.calls.plus.length, 1);
+  assert.match(s.calls.plus[0], /^https:\/\/plus\.wikitree\.com\/Categories\/CIBOnePlaceStudy\.json\?appID=ShowcasePicker$/);
+  const by = Object.fromEntries(first.data.ops.places.map((p) => [p.name, p.continent]));
+  assert.equal(by['Porto, Norte'], 'Europe');
+  assert.equal(by['Kilmarnock, Ayrshire'], 'Europe');
+  s.post({ action: 'data', code }); // cached: no second download
+  assert.equal(s.calls.plus.length, 1);
+
+  const down = sandbox({ plusStatus: 429 });
+  const r = down.post({ action: 'data', code });
+  assert.equal(r.ok, true);
+  assert.ok(r.data.ops.warnings.some((w) => /could not be read \(HTTP 429\)/.test(w.message)));
+  assert.equal(down.calls.plus.length, 1, 'one failed try per refresh, not one per place');
+});
+
 test('data: a big board still caches, because the value is split into pieces', () => {
   const tabs = fixtureTabs();
   for (let i = 0; i < 900; i++) tabs.trello.cards.push({ id: `z${i}`, name: `Place number ${i}, Ontario`, due: null, desc: `https://www.wikitree.com/wiki/Space:Place_number_${i},_Ontario_One_Place_Study`, idList: 'L1', pos: 100 + i });

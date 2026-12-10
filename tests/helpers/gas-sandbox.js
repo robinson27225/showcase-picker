@@ -50,8 +50,16 @@ export const fixtureTabs = () => ({
 });
 
 /** A fresh sandbox with the stand-in services. Returns the pieces the tests look at. */
-export function sandbox({ props = SECRETS, tabs = fixtureTabs(), trelloStatus = 200 } = {}) {
-  const calls = { trello: [], fetch: 0 };
+// What WikiTree+ answers for the One Place Study locations (a small slice of CIBOnePlaceStudy.json).
+export const PLUS_PLACES = {
+  features: [
+    { properties: { Default: { Category: 'Porto, Norte One Place Study', location: 'Porto, Portugal' } }, geometry: { coordinates: [-8.61, 41.15, 1] } },
+    { properties: { Default: { Category: 'Kilmarnock, Ayrshire One Place Study', location: 'Kilmarnock, Ayrshire' } }, geometry: { coordinates: [-4.5, 55.6, 1] } },
+  ],
+};
+
+export function sandbox({ props = SECRETS, tabs = fixtureTabs(), trelloStatus = 200, plusStatus = 200, plusJson = PLUS_PLACES } = {}) {
+  const calls = { trello: [], fetch: 0, plus: [] };
   const logs = [];
   const cacheStore = new Map();
   const cacheLimit = (value) => {
@@ -117,6 +125,10 @@ export function sandbox({ props = SECRETS, tabs = fixtureTabs(), trelloStatus = 
     },
     UrlFetchApp: {
       fetch: (url, opts) => {
+        if (new URL(url).host === 'plus.wikitree.com') {
+          calls.plus.push(url);
+          return { getResponseCode: () => plusStatus, getContentText: () => (plusStatus === 200 ? JSON.stringify(plusJson) : 'busy') };
+        }
         calls.fetch += 1;
         calls.trello.push({ url, opts });
         const respond = (code, body) => ({ getResponseCode: () => code, getContentText: () => JSON.stringify(body) });

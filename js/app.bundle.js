@@ -7,7 +7,7 @@
 // Placeholder names come from the templates in the Social Scheduler (src/templates.ts) and, for the Cemetery
 // Showcase, from the "Fill from sheet" plan (CEMETERY, N, CATEGORY URL). If a template is renamed there, rename it here.
 
-const VERSION = '0.7.2';
+const VERSION = '0.7.3';
 const RELEASED = '2026-12-09';
 
 // The web address of the deployed Apps Script backend (ends in /exec). Leave it empty to switch live refresh and saving picks off: the page then
@@ -323,6 +323,64 @@ function continentOf(...texts) {
   return '';
 }
 
+// ------------------------------------------------------------------------------------------------ WikiTree+ place data
+
+/** The key a One Place Study is looked up by: its place, without "One Place Study", accents, case, or spacing around commas. */
+const placeKey = (text) => plain(text).replace(/[\s,]*one place study\s*$/, '').replace(/\s*,\s*/g, ',').trim();
+
+/**
+ * Turns WikiTree+'s file of One Place Study categories (https://plus.wikitree.com/Categories/CIBOnePlaceStudy.json, a GeoJSON
+ * list of the category, its location text, and a point) into { key: { location, lat, lon } }, keyed by placeKey(). Entries
+ * that are not One Place Studies (the file also lists cemeteries) are skipped.
+ */
+function placeIndexFromGeoJson(json) {
+  const index = {};
+  for (const f of (json && Array.isArray(json.features) ? json.features : [])) {
+    const d = f && f.properties && f.properties.Default;
+    if (!d || !/one place study\s*$/i.test(String(d.Category || ''))) continue;
+    const [lon, lat] = (f.geometry && f.geometry.coordinates) || [];
+    index[placeKey(d.Category)] = {
+      location: String(d.location || '').trim(),
+      lat: Number.isFinite(lat) ? lat : null,
+      lon: Number.isFinite(lon) ? lon : null,
+    };
+  }
+  return index;
+}
+
+/**
+ * A rough continent from a point, for when the place's words are not on the lists above. Boxes and a Red Sea line, not borders:
+ * good for cities and towns, unreliable for a few border places (the Caucasus, Greek islands off Turkey, the Yemen coast).
+ * "" when the point is nowhere sensible (the open ocean, Antarctica).
+ */
+function continentFromPoint(lat, lon) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180 || lat < -60) return '';
+  // The Pacific, Australia, and New Guinea.
+  if (lat <= 25 && (lon <= -140 || lon >= 165)) return 'Oceania';
+  if (lat <= -10 && lon >= 110 && lon < 165) return 'Oceania';
+  if (lat <= 0 && lat >= -12 && lon >= 141 && lon < 165) return 'Oceania';
+  // The Americas. Iceland is Europe; Greenland is North America.
+  if (lat >= 63 && lat <= 67 && lon >= -25 && lon <= -13) return 'Europe';
+  if (lat >= 59.5 && lon >= -75 && lon <= -11) return 'North America';
+  if (lon < -82 && lon > -140 && lat < 7 && lat > -56) return 'South America'; // the Galapagos, Easter Island
+  if (lon >= -82 && lon <= -34 && lat >= -56 && lat <= 12.7 && !(lat >= 7 && lon <= -77.3)) return 'South America';
+  if (lon <= -50 && lat >= 7) return 'North America';
+  // Africa.
+  if (lat >= -36 && lat <= 35.95 && lon >= -26 && lon < -1) return 'Africa';
+  if (lat >= -36 && lat <= 37.4 && lon >= -1 && lon <= 11.2) return 'Africa';
+  if (lat >= -36 && lat <= 33.5 && lon > 11.2 && lon <= 32.5) return 'Africa';
+  if (lat >= -36 && lat < 12.6 && lon > 32.5 && lon <= 52.5) return 'Africa';
+  if (lat >= 12.6 && lat < 27.5 && lon > 32.5 && lon <= 33.9 + (27.5 - lat) * 0.68) return 'Africa'; // west of the Red Sea
+  if (lat >= -36 && lat <= -4 && lon > 52.5 && lon <= 64) return 'Africa'; // Mauritius, Reunion, the Seychelles
+  // Europe, then Asia for everything else east of it.
+  if (lat >= 34.8 && lat <= 35.8 && lon >= 23 && lon <= 26.4) return 'Europe'; // Crete
+  if (lat >= 35.6 && lon >= -32 && lon < 29.05 && !(lon >= 26.2 && lat <= 40.5)) return 'Europe';
+  if (lat >= 44 && lon >= 29.05 && lon <= 50) return 'Europe';
+  if (lat >= 52 && lon > 50 && lon <= 60) return 'Europe';
+  if (lon >= 26.2 && lon <= 180) return 'Asia';
+  return '';
+}
+
 // ---- js/build.js
 // Turns the raw sheet rows (as the sheet connector returns them: a list of rows, each a list of cell texts) into the
 // clean data the page uses. Used by tools/export.mjs and tested in tests/build.test.js. No dates relative to "today"
@@ -497,14 +555,31 @@ function buildOns(profilesTable, showcaseTable = []) {
   return { studies, warnings };
 }
 
+/** A continent from WikiTree+'s record of the study's category: the words of its location, then its coordinates. "" when neither helps. */
+function continentFromInfo(placeInfo, ...names) {
+  for (const n of names) {
+    const key = placeKey(n);
+    if (!key) continue;
+    const info = typeof placeInfo === 'function' ? placeInfo(key) : placeInfo[key];
+    if (!info) continue;
+    const c = continentOf(info.location) || continentFromPoint(info.lat, info.lon);
+    if (c) return c;
+  }
+  return '';
+}
+
 /**
  * The Trello board "One Place Studies - Studies". Each list holds cards, either as plain names or as objects:
  * { id, name, due, link, continent }. `id` is the Trello card id (the backend needs it to set a due date). `due` is the card's due date as a local date (yyyy-mm-dd): on a done card it is the
  * Wednesday the study was featured, and on a next-up card it is the Wednesday it has been picked for. `link` is the
  * Space page link from the card description (preferred, since the card name is often only part of the place name).
  * `continent` can be set by the refresh task; otherwise it is worked out from the place (js/regions.js).
+ *
+ * `placeInfo` (optional) is WikiTree+'s data for One Place Study categories: an object, or a function, from a place key
+ * (placeKey() in regions.js) to { location, lat, lon } or null. It is asked for every place whose card gives no continent, before the
+ * word lists. A function may carry an `error` text, which becomes one data warning.
  */
-function buildOps(raw) {
+function buildOps(raw, placeInfo = null) {
   const warnings = [];
   const lists = (raw && raw.lists) || {};
   const places = [];
@@ -532,8 +607,12 @@ function buildOps(raw) {
       const cardLink = String(c.link || '').trim();
       const due = normalizeDate(c.due);
       const derived = `https://www.wikitree.com/wiki/Space:${underscored(name)}_One_Place_Study`;
-      const continent = c.continent || continentOf(placeFromLink(cardLink), name);
-      if (!continent && status === 'next-up') warnings.push({ tab: 'Trello', message: `${name}: the continent is not known. Set "continent" on the card in the refresh, or add the place to js/regions.js.` });
+      // The card's own continent wins, then WikiTree+'s record of the category, then the word lists (which can be fooled by a
+      // county name used in two countries: Surrey and Middlesex are also parishes in Jamaica).
+      let continent = c.continent || '';
+      if (!continent && placeInfo) continent = continentFromInfo(placeInfo, placeFromLink(cardLink), name);
+      if (!continent) continent = continentOf(placeFromLink(cardLink), name);
+      if (!continent && status === 'next-up') warnings.push({ tab: 'Trello', message: `${name}: the continent is not known (not on the word lists, and WikiTree+ has no location for its category). Set "continent" on the card in the refresh, or add the place to js/regions.js.` });
       places.push({
         id: clean(c.id) || null,
         name,
@@ -547,6 +626,7 @@ function buildOps(raw) {
       });
     }
   }
+  if (placeInfo && placeInfo.error) warnings.push({ tab: 'Trello', message: `WikiTree+'s One Place Study locations could not be read (${placeInfo.error}), so some continents may be unknown.` });
   return {
     places,
     lists: Object.fromEntries(Object.entries(lists).map(([k, v]) => [k, { name: v.name, complete: v.complete !== false, count: (v.cards || []).length }])),

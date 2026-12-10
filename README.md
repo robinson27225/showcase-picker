@@ -100,8 +100,13 @@ the first `https://www.wikitree.com/wiki/Space:` link in the description. The fi
 not a study, and is skipped.
 
 **Continents.** The One Place tab shows the continent of each study and suggests one when the week has no theme. The refresh may
-set `continent` on each card (the best answer, since it can read the place). When it does not, the page works it out from the
-place name and the Space link (`js/regions.js`), and lists next-up studies it cannot place as data warnings.
+set `continent` on each card (the best answer, since it can read the place). When it does not, the continent comes from
+WikiTree+'s record of the study's category (`https://plus.wikitree.com/Categories/CIBOnePlaceStudy.json`): the words of its location,
+then its coordinates. The live backend downloads that file (about 0.6 MB, with the AppID `ShowcasePicker`) once per refresh. The
+export tool uses it when it is saved as `data/raw/cib-one-place-study.json`. Only when WikiTree+ has no record does the page fall
+back to the place name and Space link word lists (`js/regions.js`). Next-up studies that still cannot be placed are listed as
+data warnings. The coordinate rule is boxes, not borders, so a few border places (the Caucasus, Greek islands off Turkey, the
+Yemen coast) can be wrong: set `continent` on the card to override it.
 
 ### Data warnings
 

@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assemble } from '../js/assemble.js';
+import { placeIndexFromGeoJson } from '../js/regions.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -45,6 +46,10 @@ function readRaw(file, required = true) {
 const sheet = (raw) => (raw ? { values: Array.isArray(raw.json.values) ? raw.json.values : [], source: raw.source, capturedAt: raw.capturedAt } : null);
 
 const trelloRaw = readRaw('trello-ops.json');
+// Optional: WikiTree+'s One Place Study file (https://plus.wikitree.com/Categories/CIBOnePlaceStudy.json) saved as data/raw/cib-one-place-study.json.
+// With it, a study whose continent the word lists do not know gets one from its category's location.
+const placeFile = readRaw('cib-one-place-study.json', false);
+const placeIndex = placeFile ? placeIndexFromGeoJson(placeFile.json) : null;
 const out = assemble(
   {
     projects: sheet(readRaw('project-showcase.json')),
@@ -57,6 +62,7 @@ const out = assemble(
   },
   trelloRaw ? { json: trelloRaw.json, source: trelloRaw.source, capturedAt: trelloRaw.capturedAt } : null,
   generatedAt,
+  placeIndex,
 );
 
 mkdirSync(outDir, { recursive: true });

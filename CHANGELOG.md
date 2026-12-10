@@ -4,6 +4,16 @@ Versions are `0.x` while the page is being tried out. The current version is sho
 `VERSION` and `RELEASED` in `js/config.js`, `version` in `package.json`, and add an entry here (a test checks they agree).
 Documentation-only changes (README) don't get a new version.
 
+## 0.7.3 (2026-12-09)
+- **One Place Study continents come from WikiTree+.** Places such as "Porto, Norte", "Abbotsford House, Selkirkshire", "Burton, OK", and
+  "Chatham Islands" were reported as "continent not known", because the picker only had a list of place words. It now reads WikiTree+'s
+  record of each study's category: the words of its location first, then its coordinates. On WikiTree+'s file of 971 studies, the coordinates
+  agree with the old word lists in 852 of the 855 studies where both gave an answer. Two of the other three were the word list being wrong
+  (Jamaican parishes named Surrey and Middlesex were placed in Europe); the third is Hawaii, which the lists keep in North America.
+- The word lists are now the fallback, not the first choice. A card's own `continent` still wins over both.
+- The live backend downloads WikiTree+'s file (about 0.6 MB) once per refresh, not per place. If WikiTree+ does not answer, the page still
+  loads, one data warning says so, and the word lists are used. The export tool uses `data/raw/cib-one-place-study.json` when it is there.
+
 ## 0.7.2 (2026-12-09)
 - **Free space pages and retired projects are hidden, not removed.** Version 0.7.1 dropped free space pages from the Projects list, but one is
   sometimes the week's feature, and a retired project may be revived. They are now listed with a gold "free space" or "retired" tag, and hidden by

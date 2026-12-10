@@ -209,9 +209,32 @@ function readSheets(capturedAt) {
   };
 }
 
+/**
+ * WikiTree+'s One Place Study locations, for the continent of a study the word lists do not know. It is a function from a place
+ * key to { location, lat, lon } that downloads the file (about 0.6 MB) the first time it is asked, and never when every continent
+ * is already known. If WikiTree+ does not answer, `error` is set and buildOps() reports it as one data warning.
+ */
+function placePlusInfo() {
+  var index = null;
+  var lookup = function (key) {
+    if (index === null) {
+      try {
+        var res = UrlFetchApp.fetch('https://plus.wikitree.com/Categories/CIBOnePlaceStudy.json?appID=ShowcasePicker', { muteHttpExceptions: true });
+        if (res.getResponseCode() !== 200) throw new Error('HTTP ' + res.getResponseCode());
+        index = placeIndexFromGeoJson(JSON.parse(res.getContentText()));
+      } catch (err) {
+        index = {};
+        lookup.error = String(err && err.message ? err.message : err);
+      }
+    }
+    return index[key] || null;
+  };
+  return lookup;
+}
+
 function buildData() {
   var now = new Date().toISOString();
-  var data = assemble(readSheets(now), readTrello(now), now);
+  var data = assemble(readSheets(now), readTrello(now), now, placePlusInfo());
   data.generatedAt = now;
   data.live = { version: CONFIG.version };
   return data;
