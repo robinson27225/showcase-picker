@@ -62,9 +62,9 @@ test('ONS post: title, fields, tags, body, and the real project and join links',
   assert.equal(p.titleLength, 51);
   assert.equal(p.profileField, 'Space:MacFarlane_Name_Study');
   assert.deepEqual(p.tags, ['one_name_studies', 'social_media', 'wikitree_love', 'macfarlane'], 'no cousin_bait');
-  assert.equal(p.image.url, 'https://www.wikitree.com/photo.php/8/83/Steve_s_Tools-50.png');
-  assert.equal(p.image.alt, 'word cloud of surnames in the shape of a tree');
-  assert.match(p.body, /^## MacFarlane One Name Study Showcase\n!\[word cloud of surnames in the shape of a tree\]\(https:\/\/www\.wikitree\.com\/photo\.php\/8\/83\/Steve_s_Tools-50\.png\)\{right\} The \[MacFarlane Name Study\]/);
+  assert.equal(p.image.url, 'https://www.wikitree.com/photo.php/4/44/AZPL-31.png');
+  assert.equal(p.image.alt, 'word cloud of surnames in the shape of the WikiTree logo');
+  assert.match(p.body, /^## MacFarlane One Name Study Showcase\n!\[word cloud of surnames in the shape of the WikiTree logo\]\(https:\/\/www\.wikitree\.com\/photo\.php\/4\/44\/AZPL-31\.png\)\{right\} The \[MacFarlane Name Study\]/);
   assert.match(p.body, /is this week's \[One Name Study\]\(https:\/\/www\.wikitree\.com\/wiki\/Project:One_Name_Study\) showcase on WikiTree\./);
   assert.match(p.body, /This study was started on WikiTree in Oct 2018\./);
   assert.match(p.body, /There are currently almost 2\.3k \[MacFarlane profiles\]\(https:\/\/www\.wikitree\.com\/genealogy\/MACFARLANE\) on WikiTree!/);
@@ -72,11 +72,11 @@ test('ONS post: title, fields, tags, body, and the real project and join links',
   assert.match(p.body, /\[#OneNameTuesday\]\(https:\/\/twitter\.com\/hashtag\/OneNameTuesday\)/);
 });
 
-test('ONS post: the two most common birthplaces are tags, after the surname', () => {
+test('ONS post: the two most common birthplaces are tags after the surname, unless the tags box is filled', () => {
   const p = g2gPost('ons', { name: 'MacFarlane', countries: 'Scotland, Canada, United States' });
   assert.deepEqual(p.tags, ['one_name_studies', 'social_media', 'wikitree_love', 'macfarlane', 'scotland', 'canada']);
   assert.match(p.body, /Common birthplaces include Scotland, Canada, and the United States\./);
-  assert.deepEqual(g2gPost('ons', { name: 'Peasley', countries: 'Scotland', tags: 'paisley' }).tags.slice(-3), ['peasley', 'scotland', 'paisley']);
+  assert.deepEqual(g2gPost('ons', { name: 'Reilly', countries: 'United States, Ireland', tags: 'ireland, new_york' }).tags.slice(-3), ['reilly', 'ireland', 'new_york'], 'the box wins, so a country already narrowed to a state is not tagged twice');
   assert.equal(g2gPost('ons', { name: 'X', imageAlt: 'my own' }).image.alt, 'my own');
   assert.equal(g2gPost('ons', { name: 'X', image: 'Other-1.png' }).image.alt, 'Graphic for the X One Name Study showcase', 'the standard description is for the standard picture only');
 });
@@ -108,10 +108,10 @@ test('OPS post: the Space page, tags, default image, long titles fall back to th
   assert.ok(short.titleLength <= 60);
 });
 
-test('OPS post: top surnames in the body, the first three as tags after the location tag', () => {
+test('OPS post: top surnames in the body, the first two as tags after the location tag', () => {
   const p = g2gPost('ops', { name: 'Chatham Islands', tags: 'new_zealand', surnames: 'Smith, Jones, Brown, Davis, Wilson' });
   assert.match(p.body, /^Families in this study include Smith, Jones, Brown, Davis, and Wilson\.$/m);
-  assert.deepEqual(p.tags, ['one_place_studies', 'social_media', 'wikitree_love', 'new_zealand', 'smith', 'jones', 'brown']);
+  assert.deepEqual(p.tags, ['one_place_studies', 'social_media', 'wikitree_love', 'new_zealand', 'smith', 'jones']);
   assert.doesNotMatch(g2gPost('ops', { name: 'Chatham Islands' }).body, /Families in this study/);
   assert.match(g2gPost('ops', { name: 'X', surnames: 'Smith' }).body, /Families in this study include the Smith family\./);
 });
@@ -299,4 +299,16 @@ test('a picture with {right} sits beside its paragraph, 250 pixels wide, in the 
   assert.match(html, /<p>A second paragraph\.<\/p>/);
   assert.match(toPlain(src), /\[Picture: A tree\] https:\/\/x\.test\/t\.png\n\nThe study is this week's showcase\./);
   assert.doesNotMatch(html, /<p style="text-align:center"><img/, 'the beside-the-text picture is not the centered one');
+});
+
+test('a study with no coordinator asks for one; a named leader replaces the request; project accounts are never leaders', () => {
+  const ons = g2gPost('ons', { name: 'Reilly', noCoordinator: 'yes' });
+  assert.match(ons.body, /^The Reilly One Name Study needs a coordinator\. If you are interested in coordinating the study, please reply here or contact the \[One Name Studies Project\]\(https:\/\/www\.wikitree\.com\/wiki\/Project:One_Name_Study\)\.$/m);
+  const ops = g2gPost('ops', { name: 'Fort Randolph, Virginia', noCoordinator: 'yes' });
+  assert.match(ops.body, /^The Fort Randolph, Virginia One Place Study needs a coordinator\./m);
+  assert.doesNotMatch(g2gPost('ons', { name: 'Reilly', noCoordinator: 'yes', leaders: 'Brewer-1847' }).body, /needs a coordinator/);
+  assert.doesNotMatch(g2gPost('ons', { name: 'Reilly' }).body, /needs a coordinator|led by/);
+  const led = g2gPost('ops', { name: 'X', leaders: 'WikiTree-121, Tilley-856, WikiTree-95' });
+  assert.match(led.body, /This study is led by \[Tilley-856\]/);
+  assert.doesNotMatch(led.body, /WikiTree-(95|121)/);
 });

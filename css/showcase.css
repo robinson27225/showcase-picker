@@ -120,3 +120,17 @@ table.sp-table tr.is-chosen > td { background: #e3f3dc; box-shadow: inset 0 1px 
 .sp-preview { background: #fff; border: 1px solid var(--sp-line); border-radius: 4px; padding: .75rem 1rem; margin-top: .5rem; }
 .sp-preview h2 { font-size: 1.25rem; }
 .sp-badge.gold { background: #fff7d6; border-color: var(--sp-gold); }
+
+/* G2G page buttons. The colors are set here because the WikiTree button styles would otherwise turn them into text or grey. */
+.btn.sp-btn-green, .btn.sp-btn-green:hover, .btn.sp-btn-green:focus-visible, .btn.sp-btn-green:active, .btn.sp-btn-green:disabled {
+  background-color: #25422B; border: 1px solid #25422B; color: #fff; }
+.btn.sp-btn-gold, .btn.sp-btn-gold:hover, .btn.sp-btn-gold:focus-visible, .btn.sp-btn-gold:active {
+  background-color: #fcb815; border: 1px solid #fcb815; color: #25422B; }
+.btn.sp-btn-green:hover:not(:disabled), .btn.sp-btn-gold:hover { filter: brightness(1.15); }
+.btn.sp-btn-green:disabled { opacity: .55; }
+
+/* A tick box in the G2G form: the box beside its label, the help line underneath. */
+.sp-check { display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: .5rem; padding-left: 0; }
+.sp-check .form-check-input { float: none; flex: 0 0 auto; margin: .25rem 0 0; }
+.sp-check .form-check-label { flex: 1 1 0; }
+.sp-check .form-text { flex: 0 0 100%; }

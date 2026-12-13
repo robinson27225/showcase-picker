@@ -2,6 +2,7 @@
 // (the title, the WikiTree ID/URL field, and the tags). Pure functions, no page needed, so the tests can run them.
 // It only joins the leader's facts to the template's wording: it never invents a number, date, or description.
 
+import { isProjectProfile } from './config.js';
 import { md5 } from './md5.js';
 import { SHOWCASES, SOCIAL } from './g2gtemplates.js';
 
@@ -113,15 +114,22 @@ export function surnamesLine(text, lead = 'Families buried here include') {
 
 /** "This study is led by [Robinson-27225](address)." Only WikiTree IDs (Surname-123) become links; anything else is reported. */
 function leaderLine(text, notes) {
-  const ids = clean(text).split(/[\s,]+/).filter(Boolean);
+  const ids = clean(text).split(/[\s,]+/).filter(Boolean).filter((id) => !isProjectProfile(id)); // WikiTree-95 and -121 are project accounts
   const good = ids.filter((id) => /^[^\s\-][^\s]*-\d+$/.test(id));
   for (const id of ids.filter((x) => !good.includes(x))) notes.push(`"${id}" is not a WikiTree ID (such as Robinson-27225), so it was left out of the leaders line.`);
   if (!good.length) return '';
   return `This study is led by ${listPhrase(good.map((id) => `[${id}](${wikiUrl(id)})`))}.`;
 }
 
+/** The leader line, or, when the study is marked as having no coordinator, the line asking for one. */
+function leadersOrAsk(fields, study, project, projectUrl, notes) {
+  const line = leaderLine(fields.leaders, notes);
+  if (line || !clean(fields.noCoordinator)) return line;
+  return `${study} needs a coordinator. If you are interested in coordinating the study, please reply here or contact the [${project}](${projectUrl}).`;
+}
+
 // G2G tags have no special characters: plain letters and numbers, with an underscore between words ("Côte d'Ivoire" -> cote_divoire).
-const tagify = (s) => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[\s\-\u2010-\u2015/]+/g, ' ').replace(/[^a-z0-9_ ]+/g, '').trim().replace(/[\s_]+/g, '_').replace(/^_+|_+$/g, '');
+export const tagify = (s) => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[\s\-\u2010-\u2015/]+/g, ' ').replace(/[^a-z0-9_ ]+/g, '').trim().replace(/[\s_]+/g, '_').replace(/^_+|_+$/g, '');
 
 /**
  * kind: 'ons' | 'ops' | 'projects' | 'cemeteries'. fields (all text, all optional except the name):
@@ -157,7 +165,7 @@ export function g2gPost(kind, fields = {}) {
     Object.assign(slots, {
       surname: name,
       studyUrl: link || wikiUrl(page),
-      leaderLine: leaderLine(fields.leaders, notes),
+      leaderLine: leadersOrAsk(fields, `The ${name} One Name Study`, 'One Name Studies Project', spec.projectUrl, notes),
       factsSentence: facts,
       startedSentence: clean(fields.started) ? `This study was started on WikiTree in ${clean(fields.started)}.` : '',
       profilesSentence: phrase
@@ -177,7 +185,7 @@ export function g2gPost(kind, fields = {}) {
     Object.assign(slots, {
       place: name,
       studyUrl: link || wikiUrl(page),
-      leaderLine: leaderLine(fields.leaders, notes),
+      leaderLine: leadersOrAsk(fields, `The ${name} One Place Study`, 'One Place Studies Project', spec.projectUrl, notes),
       startedSentence: clean(fields.started) ? `This study was started on WikiTree in ${clean(fields.started)}.` : '',
       placeFacts,
       surnamesLine: surnamesLine(fields.surnames, 'Families in this study include'),
@@ -223,7 +231,7 @@ export function g2gPost(kind, fields = {}) {
   const file = clean(fields.image) || spec.defaultImage;
   const isDefault = file === spec.defaultImage;
   const url = imageUrl(file);
-  if (!url) notes.push(file ? `"${file}" does not look like a WikiTree image file name (for example Steve_s_Tools-50.png), so the picture was left out.` : 'No picture: type the WikiTree image file name (for example DBAZ-66.png).');
+  if (!url) notes.push(file ? `"${file}" does not look like a WikiTree image file name (for example AZPL-31.png), so the picture was left out.` : 'No picture: type the WikiTree image file name (for example DBAZ-66.png).');
   const alt = clean(fields.imageAlt) || (isDefault && spec.defaultAlt) || fillTemplate(spec.alt, { surname: name, place: name, display, name }).text;
   if (url && !clean(fields.imageAlt) && !isDefault && kind === 'projects') notes.push('No description (alt text) was given for this project\'s picture. It is on the Project Showcase tab of the schedule sheet, in the "Alt text" column.');
   slots.imageUrl = url;
@@ -252,9 +260,9 @@ export function g2gPost(kind, fields = {}) {
   // box). One Place Studies: the three best-represented surnames. A place or cemetery has its location tag first, then the surnames.
   const surnameTags = surnameList(fields.surnames).map(tagify).filter(Boolean);
   let tags;
-  if (kind === 'ons') tags = [...spec.tags, tagify(name), ...placeTags, ...extra];
+  if (kind === 'ons') tags = [...spec.tags, tagify(name), ...(extra.length ? extra : placeTags)]; // the box wins once it is filled
   else if (kind === 'cemeteries') tags = [...spec.tags, ...extra, ...surnameTags.slice(0, 2)];
-  else if (kind === 'ops') tags = [...spec.tags, ...extra, ...surnameTags.slice(0, 3)];
+  else if (kind === 'ops') tags = [...spec.tags, ...extra, ...surnameTags.slice(0, 2)];
   else tags = [...spec.tags, ...extra];
   tags = [...new Set(tags.filter(Boolean))];
   if (kind === 'cemeteries' && !extra.length) notes.push('Add the location tag (the Look up button fills it in): the most specific place with a geographical WikiTree project, such as texas or canada, or else the country. Use underscores for spaces.');

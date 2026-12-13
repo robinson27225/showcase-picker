@@ -2,8 +2,8 @@
 // Placeholder names come from the templates in the Social Scheduler (src/templates.ts) and, for the Cemetery
 // Showcase, from the "Fill from sheet" plan (CEMETERY, N, CATEGORY URL). If a template is renamed there, rename it here.
 
-export const VERSION = '0.8.0';
-export const RELEASED = '2026-12-10';
+export const VERSION = '0.8.2';
+export const RELEASED = '2026-12-12';
 
 // The web address of the deployed Apps Script backend (ends in /exec). Leave it empty to switch live refresh and saving picks off: the page then
 // shows the data in data/data.js. It is an address, not a secret.
@@ -62,8 +62,12 @@ export const WIKI_ROW_CELLS = [
 // uses a plain "|" cell, as the live page does. The Cemeteries tag name (Cemeteries), image width (100px),
 // and lack of a row color were confirmed by Azure (relayed by the Social Media Posts markup session). Change them here if the live page changes.
 export const WIKI_ROW = {
-  ons: { sep: '!', tag: 'One_Name_Studies', image: 'Steve_s_Tools-50.png', width: 125 },
+  ons: { sep: '!', tag: 'One_Name_Studies', image: 'AZPL-31.png', width: 125 },
   ops: { sep: '!', tag: 'One_Place_Studies', image: 'OPS_Images-4.png', width: 150 },
   projects: { sep: '|', tag: 'Projects', width: 125, missingImage: 'FIFW-x.png' },
   cemeteries: { sep: '!', tag: 'Cemeteries', image: 'FIFW-35.png', width: 100 },
 };
+
+// Project accounts that co-manage study pages (One Name Studies, One Place Studies). They are never shown as study leaders.
+const PROJECT_PROFILES = ['wikitree-95', 'wikitree-121'];
+export const isProjectProfile = (id) => PROJECT_PROFILES.includes(String(id || '').trim().toLowerCase());

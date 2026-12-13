@@ -5,8 +5,18 @@
 // many profiles each has).
 // The leader sees the numbers in editable boxes before they go into the post. One search per request, one after another.
 
+import { isProjectProfile } from './config.js';
+
 const PLUS = 'https://plus.wikitree.com/function/WTWebProfileSearch/ShowcasePicker';
-const MAX_ROWS = 5000; // the most a CSV answer holds; a bigger group is counted but not summarized
+const MAX_ROWS = 30000; // about 6 MB of CSV; a bigger group is counted but not summarized. WikiTree+ sends 5,000 unless both sizes are given.
+const CSV_SIZE = `exportname=web-csv&MaxProfiles=${MAX_ROWS}&PageSize=${MAX_ROWS}`;
+
+// States and provinces that get their own tag (the birth location reads "..., Massachusetts, United States").
+const REGIONS = {
+  'United States': 'Alabama,Alaska,Arizona,Arkansas,California,Colorado,Connecticut,Delaware,District of Columbia,Florida,Georgia,Hawaii,Idaho,Illinois,Indiana,Iowa,Kansas,Kentucky,Louisiana,Maine,Maryland,Massachusetts,Michigan,Minnesota,Mississippi,Missouri,Montana,Nebraska,Nevada,New Hampshire,New Jersey,New Mexico,New York,North Carolina,North Dakota,Ohio,Oklahoma,Oregon,Pennsylvania,Rhode Island,South Carolina,South Dakota,Tennessee,Texas,Utah,Vermont,Virginia,Washington,West Virginia,Wisconsin,Wyoming',
+  Canada: 'Alberta,British Columbia,Manitoba,New Brunswick,Newfoundland,Newfoundland and Labrador,Northwest Territories,Nova Scotia,Nunavut,Ontario,Prince Edward Island,Quebec,Québec,Saskatchewan,Yukon',
+  Australia: 'Australian Capital Territory,New South Wales,Northern Territory,Queensland,South Australia,Tasmania,Victoria,Western Australia',
+};
 
 /** The WikiTree+ query for a showcase: a surname at birth, or a place (any birth, death, or marriage location). */
 export function plusQuery(kind, name) {
@@ -42,14 +52,35 @@ export function parseCsv(text, sep = ';') {
   return rows;
 }
 
-const COUNTRY_NAMES = { usa: 'United States', 'u.s.a.': 'United States', us: 'United States', 'u.s.': 'United States', 'united states of america': 'United States', uk: 'United Kingdom', 'u.k.': 'United Kingdom' };
+// Spellings that are one country, so they are counted together.
+const COUNTRY_NAMES = {
+  usa: 'United States', 'u.s.a.': 'United States', us: 'United States', 'u.s.': 'United States', 'united states of america': 'United States', 'british america': 'United States', 'british colonial america': 'United States',
+  uk: 'United Kingdom', 'u.k.': 'United Kingdom', italia: 'Italy', 'two sicilies': 'Italy', 'kingdom of the two sicilies': 'Italy', 'kingdom of two sicilies': 'Italy', 'kingdom of naples': 'Italy', 'kingdom of italy': 'Italy', deutschland: 'Germany', 'españa': 'Spain',
+};
 
-/** The country is the last part of a birth location ("Kilbarchan, Renfrewshire, Scotland" -> Scotland). */
-export function countryOf(location) {
-  const last = String(location || '').split(',').pop().trim();
-  if (!last) return '';
-  return COUNTRY_NAMES[last.toLowerCase()] || last;
+const countryWith = (region) => Object.keys(REGIONS).find((c) => REGIONS[c].split(',').includes(region)) || '';
+
+/**
+ * { country, region } from a birth location. The country is the last part; a state or province standing last ("Boston, Massachusetts",
+ * "Colony of Virginia") is put under its country. "Georgia" standing last is left alone, since it is also a country.
+ */
+function placeOf(location) {
+  // "Point Pleasant, Virginia USA" has no comma before the country, so one is put in.
+  const parts = String(location || '').replace(/\s+(USA|U\.S\.A\.|United States)\s*$/i, ', $1').split(',').map((p) => p.trim()).filter(Boolean);
+  if (!parts.length) return { country: '', region: '' };
+  const last = COUNTRY_NAMES[parts[parts.length - 1].toLowerCase()] || parts[parts.length - 1];
+  const colony = last.match(/^(?:(?:Colony|Province) of (.+)|(.+?)(?: Bay)? (?:Colony|Province))$/i);
+  const bare = colony ? colony[1] || colony[2] : last === 'Georgia' ? '' : last;
+  if (bare && countryWith(bare)) return { country: countryWith(bare), region: bare };
+  const before = parts.length > 1 ? parts[parts.length - 2] : '';
+  return { country: last, region: REGIONS[last] && REGIONS[last].split(',').includes(before) ? before : '' };
 }
+
+/** "Kilbarchan, Renfrewshire, Scotland" -> Scotland. */
+export const countryOf = (location) => placeOf(location).country;
+
+/** The state or province of a birth in the United States, Canada, or Australia; otherwise the country. */
+export const regionOf = (location) => placeOf(location).region || placeOf(location).country;
 
 /**
  * Summary of a WikiTree+ web-csv answer: how many rows, the earliest and latest birth year, and the most common birth countries.
@@ -63,6 +94,7 @@ export function summarizeProfiles(csvText, topCountries = 3) {
   if (dateAt < 0 || placeAt < 0) return { ok: false, error: 'WikiTree+ sent a table this page does not recognize.' };
   const years = [];
   const countries = new Map();
+  const regions = new Map(); // per country: how often each state or province is named
   let count = 0;
   for (const row of rows.slice(1)) {
     if (row.length < 2) continue;
@@ -71,11 +103,19 @@ export function summarizeProfiles(csvText, topCountries = 3) {
     if (year) years.push(Number(year[1]));
     const country = countryOf(row[placeAt]);
     if (country) countries.set(country, (countries.get(country) || 0) + 1);
+    const { region } = placeOf(row[placeAt]);
+    if (region) {
+      if (!regions.has(country)) regions.set(country, new Map());
+      regions.get(country).set(region, (regions.get(country).get(region) || 0) + 1);
+    }
   }
   // "United Kingdom" overlaps England, Scotland, Wales, and Northern Ireland: when any of those is there, name the nations, not both.
   if (['England', 'Scotland', 'Wales', 'Northern Ireland'].some((n) => countries.has(n))) countries.delete('United Kingdom');
-  const top = [...countries.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, topCountries).map(([name]) => name);
-  return { ok: true, count, earliest: years.length ? Math.min(...years) : null, latest: years.length ? Math.max(...years) : null, countries: top, withBirthYear: years.length };
+  const most = (map, n) => [...map.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, n).map(([name]) => name);
+  const surnames = topSurnames(csvText);
+  // For tags: the top two countries, each as its most common state or province where there is one.
+  const places = most(countries, 2).map((c) => (regions.has(c) ? most(regions.get(c), 1)[0] : c));
+  return { ok: true, count, earliest: years.length ? Math.min(...years) : null, latest: years.length ? Math.max(...years) : null, countries: most(countries, topCountries), places, surnames: surnames.ok ? surnames.surnames : [], withBirthYear: years.length };
 }
 
 /**
@@ -96,14 +136,14 @@ export async function lookupFacts(kind, name, fetchFn = (...args) => fetch(...ar
   } catch {
     return failed;
   }
-  if (found === 0) return { ok: true, found: 0, earliest: null, countries: [], partial: false };
-  if (found > MAX_ROWS) return { ok: true, found, earliest: null, countries: [], partial: true };
+  if (found === 0) return { ok: true, found: 0, earliest: null, countries: [], places: [], surnames: [], partial: false };
+  if (found > MAX_ROWS) return { ok: true, found, earliest: null, countries: [], places: [], surnames: [], partial: true };
   try {
-    const res = await fetchFn(`${PLUS}.csv?Query=${encodeURIComponent(query)}&exportname=web-csv&MaxProfiles=${MAX_ROWS}`);
+    const res = await fetchFn(`${PLUS}.csv?Query=${encodeURIComponent(query)}&${CSV_SIZE}`);
     if (!res.ok) return failed;
     const summary = summarizeProfiles(await res.text());
     if (!summary.ok) return { ok: false, error: summary.error };
-    return { ok: true, found, earliest: summary.earliest, countries: summary.countries, partial: false };
+    return { ok: true, found, earliest: summary.earliest, countries: summary.countries, places: summary.places, surnames: summary.surnames, partial: false };
   } catch {
     return failed;
   }
@@ -136,7 +176,8 @@ export async function lookupCoordinators(surname, fetchFn = (...args) => fetch(.
   if (!slug) return { ok: false, coordinators: [], error: 'Type the surname first.' };
   try {
     const res = await fetchFn(`${GENEALOGY}${encodeURIComponent(slug)}`);
-    if (!res.ok) return { ok: false, coordinators: [], error: 'WikiTree did not answer for the coordinator. Type the leaders in by hand.' };
+    // A bot check answers 202 with no coordinator on it, which must not read as "this study has none".
+    if (!res.ok || (res.status && res.status !== 200)) return { ok: false, coordinators: [], error: 'WikiTree did not answer for the coordinator. Type the leaders in by hand.' };
     return { ok: true, coordinators: parseCoordinators(await res.text()) };
   } catch {
     return { ok: false, coordinators: [], error: 'WikiTree did not answer for the coordinator. Type the leaders in by hand.' };
@@ -222,7 +263,7 @@ export function topSurnames(csvText, limit = 5) {
 
 /**
  * The top 5 surnames in a cemetery category. Always resolves to { ok, surnames, found, partial, error }: partial is true when the
- * category is too big to read (more than 5,000 profiles), and then surnames is empty. A failure is a plain message, never an exception.
+ * category is too big to read (more than 30,000 profiles), and then surnames is empty. A failure is a plain message, never an exception.
  */
 export async function lookupCategorySurnames(name, fetchFn = (...args) => fetch(...args)) {
   const full = String(name || '').replace(/^Category:/i, '').replace(/["]/g, '').trim().replace(/\s+/g, '_');
@@ -237,7 +278,7 @@ export async function lookupCategorySurnames(name, fetchFn = (...args) => fetch(
     if (!Number.isFinite(found)) return failed;
     if (found === 0) return { ok: true, surnames: [], found: 0, partial: false };
     if (found > MAX_ROWS) return { ok: true, surnames: [], found, partial: true };
-    const csv = await fetchFn(`${PLUS}.csv?Query=${encodeURIComponent(query)}&exportname=web-csv&MaxProfiles=${MAX_ROWS}`);
+    const csv = await fetchFn(`${PLUS}.csv?Query=${encodeURIComponent(query)}&${CSV_SIZE}`);
     if (!csv.ok) return failed;
     const top = topSurnames(await csv.text());
     if (!top.ok) return { ok: false, surnames: [], error: top.error };
@@ -285,12 +326,15 @@ export function locationTag(places) {
   const seen = new Set();
   const parts = [...entries.map((p) => p[0]), ...entries.flatMap((p) => p.slice(1))].filter((p) => !seen.has(p.toLowerCase()) && seen.add(p.toLowerCase()));
   if (!parts.length) return null;
-  const inUS = parts.some((p) => /^(united states|usa)$/i.test(p));
+  // In the United States when it says so, or when a place is written "Town, State" (Georgia aside, which is also a country).
+  const states = REGIONS['United States'].split(',').filter((s) => s !== 'Georgia');
+  const inUS = parts.some((p) => /^(united states|usa)$/i.test(p)) || entries.some((p) => p.length > 1 && states.includes(p[p.length - 1]));
   for (const part of parts) {
     const key = part.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(); // "Québec" matches quebec
     if (inUS && US_STATE_PROJECTS[key]) return { tag: US_STATE_PROJECTS[key], project: part };
     if (PLACE_PROJECTS[key]) return { tag: PLACE_PROJECTS[key][0], project: PLACE_PROJECTS[key][1] };
   }
+  if (inUS) return { tag: 'united_states', project: 'United States' };
   const heads = entries.map((p) => p[0]);
   const continent = heads.findIndex((h) => CONTINENTS.has(h.toLowerCase()));
   const country = continent > 0 ? heads[continent - 1] : heads.filter((h) => !CONTINENTS.has(h.toLowerCase())).pop();
@@ -332,6 +376,7 @@ export async function lookupCemeteryPlaces(name, fetchFn = (...args) => fetch(..
 // wins, and the page it came from is reported so the leader can check it. A page that merely has a similar name is never used.
 
 const API = 'https://api.wikitree.com/api.php';
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** "20190805200701" to { iso: '2019-08-05', label: 'Aug 2019' }; null for anything else. */
@@ -387,7 +432,12 @@ async function apiProfile(page, fetchFn) {
   const row = Array.isArray(json) ? json[0] : null;
   if (!row || !row.profile || !row.profile.Created) return null; // no such page
   const bio = String(row.profile.bio || '');
-  return { page: String(row.page_name || page), created: createdLabel(row.profile.Created), categories: row.profile.Categories || [], bio, redirect: redirectTarget(bio) };
+  const categories = row.profile.Categories || [];
+  return {
+    page: String(row.page_name || page), created: createdLabel(row.profile.Created), categories, bio, redirect: redirectTarget(bio),
+    managers: (row.profile.TrustedList || []).filter((t) => Number(t.IsManager) === 1 && !isProjectProfile(t.Name)).map((t) => String(t.Name)),
+    needsCoordinator: categories.some((c) => /Needs_Coordinator$/i.test(String(c).replace(/ /g, '_'))) || /\[\[\s*Category:[^\]]*Needs[ _]Coordinator/i.test(bio),
+  };
 }
 
 /**
@@ -430,6 +480,7 @@ export async function lookupStudyStart(kind, name, page = '', fetchFn = (...args
     return {
       ok: true, found: true, started: dated[0].created.label, startedIso: dated[0].created.iso, from: dated[0].page,
       checked: counted.map((f) => ({ page: f.page, created: f.created && f.created.iso })), category,
+      page: current.page, managers: current.managers, needsCoordinator: current.needsCoordinator,
     };
   } catch {
     return failed;

@@ -48,14 +48,15 @@ const text = (body) => ({ ok: true, text: async () => body });
 test('lookupFacts: asks for the count first, then the table, one at a time', async () => {
   const urls = [];
   const r = await lookupFacts('ons', 'MacFarlane', async (url) => { urls.push(url); return url.includes('.json') ? json(5) : text(CSV); });
-  assert.deepEqual(r, { ok: true, found: 5, earliest: 1612, countries: ['Scotland', 'Canada', 'United States'], partial: false });
+  assert.deepEqual(r, { ok: true, found: 5, earliest: 1612, countries: ['Scotland', 'Canada', 'United States'], places: ['Scotland', 'Ontario'], surnames: [], partial: false });
   assert.equal(urls.length, 2);
+  assert.match(urls[1], /MaxProfiles=30000&PageSize=30000/, 'WikiTree+ sends only 5,000 rows unless both sizes are given');
   assert.ok(urls[0].includes('/ShowcasePicker.json') && urls[0].includes(encodeURIComponent('LastNameAtBirth="MacFarlane"')));
   assert.ok(urls[1].includes('.csv'));
 });
 
 test('lookupFacts: none found, too many, and failures are plain results, never exceptions', async () => {
-  assert.deepEqual(await lookupFacts('ops', 'Nowhere', async () => json(0)), { ok: true, found: 0, earliest: null, countries: [], partial: false });
+  assert.deepEqual(await lookupFacts('ops', 'Nowhere', async () => json(0)), { ok: true, found: 0, earliest: null, countries: [], places: [], surnames: [], partial: false });
   const big = await lookupFacts('ops', 'London', async (u) => { assert.ok(u.includes('.json')); return json(90000); });
   assert.equal(big.partial, true);
   assert.equal(big.found, 90000);
@@ -126,7 +127,7 @@ test('lookupCoordinators asks for the upper-case surname page and never throws',
   assert.deepEqual(urls, ['https://www.wikitree.com/genealogy/DEW']);
   assert.equal((await lookupCoordinators('Mac Farlane', async (u) => { urls.push(u); return { ok: true, text: async () => '' }; })).coordinators.length, 0);
   assert.ok(urls[1].endsWith('/MAC_FARLANE'));
-  for (const f of [async () => { throw new Error('x'); }, async () => ({ ok: false, status: 404 })]) assert.equal((await lookupCoordinators('Dew', f)).ok, false);
+  for (const f of [async () => { throw new Error('x'); }, async () => ({ ok: false, status: 404 }), async () => ({ ok: true, status: 202, text: async () => '' })]) assert.equal((await lookupCoordinators('Dew', f)).ok, false);
   assert.equal((await lookupCoordinators('', async () => assert.fail('no request'))).ok, false);
 });
 
@@ -218,7 +219,7 @@ test('lookupCategorySurnames: count first, then the table, one at a time; only s
 test('lookupCategorySurnames: none, too many, and failures leave the list empty and never throw', async () => {
   const found = (n) => async () => ({ ok: true, json: async () => ({ response: { found: n } }) });
   assert.deepEqual(await lookupCategorySurnames('A Cemetery', found(0)), { ok: true, surnames: [], found: 0, partial: false });
-  const big = await lookupCategorySurnames('A Cemetery', found(9000));
+  const big = await lookupCategorySurnames('A Cemetery', found(90000));
   assert.equal(big.partial, true);
   assert.deepEqual(big.surnames, []);
   assert.equal((await lookupCategorySurnames('A Cemetery', async () => { throw new Error('offline'); })).ok, false);
@@ -386,4 +387,51 @@ test('studyPlaces and lookupStudyPlaces read the parents of a place study catego
   assert.equal(locationTag(r.places).tag, 'new_zealand');
   assert.equal((await lookupStudyPlaces('Nothing One Place Study', async () => ({ ok: true, json: async () => ({ response: { categories: [] } }) }))).places.length, 0);
   assert.equal((await lookupStudyPlaces('X One Place Study', async () => { throw new Error('x'); })).ok, false);
+});
+
+import { regionOf } from '../js/wtplus.js';
+
+test('regionOf gives the US, Canadian, or Australian state of a birth, and otherwise the country', () => {
+  assert.equal(regionOf('Natick, Middlesex, Massachusetts, United States'), 'Massachusetts');
+  assert.equal(regionOf('New York, USA'), 'New York');
+  assert.equal(regionOf('Toronto, Ontario, Canada'), 'Ontario');
+  assert.equal(regionOf('Ballarat, Victoria, Australia'), 'Victoria');
+  assert.equal(regionOf('Mullaloughter, County Cavan, Ireland'), 'Ireland');
+  assert.equal(regionOf('United States'), 'United States');
+  assert.equal(regionOf('Atlanta, Georgia'), 'Georgia', 'the last part is taken as the country');
+  assert.equal(regionOf(''), '');
+  assert.equal(regionOf('Boston, Massachusetts'), 'Massachusetts');
+  assert.equal(countryOf('Boston, Massachusetts'), 'United States');
+  assert.equal(regionOf('Salem, Massachusetts Bay Colony'), 'Massachusetts');
+  assert.equal(regionOf('Colony of Virginia'), 'Virginia');
+  assert.equal(countryOf('Napoli, Two Sicilies'), 'Italy');
+  assert.equal(countryOf('Roma, Italia'), 'Italy');
+  assert.equal(countryOf('Abruzzo, Kingdom of Naples'), 'Italy');
+  assert.equal(regionOf('Point Pleasant, Virginia USA'), 'Virginia');
+  assert.equal(countryOf('United States'), 'United States');
+});
+
+test('the tag places are the top two countries, each narrowed to its most common state where there is one', () => {
+  const rows = ['Cavan, Ireland', 'Cork, Ireland', 'Dublin, Ireland', 'Sydney, New South Wales, Australia', 'Albany, New York, USA', 'Utica, New York, USA', 'Boston, Massachusetts, USA'];
+  const s = summarizeProfiles(['Birth Date Txt;Birth Location', ...rows.map((r) => `1900;"${r}"`)].join('\n'));
+  assert.deepEqual(s.countries, ['Ireland', 'United States', 'Australia']);
+  assert.deepEqual(s.places, ['Ireland', 'New York']);
+});
+
+test('lookupStudyStart reports the study page managers without project accounts, and a Needs Coordinator mark', async () => {
+  const api = (profile) => async () => ({ ok: true, json: async () => [{ page_name: 'Space:X_Name_Study', profile: { Created: '20200101000000', ...profile } }] });
+  const led = await lookupStudyStart('ons', 'X', '', api({ TrustedList: [{ Name: 'WikiTree-95', IsManager: 1 }, { Name: 'Tilley-856', IsManager: 1 }, { Name: 'Brewer-1847', IsManager: 0 }] }));
+  assert.deepEqual(led.managers, ['Tilley-856']);
+  assert.equal(led.needsCoordinator, false);
+  const open = await lookupStudyStart('ons', 'X', '', api({ Categories: ['One_Name_Studies_Project,_Needs_Coordinator'], TrustedList: [] }));
+  assert.equal(open.needsCoordinator, true);
+  assert.deepEqual(open.managers, []);
+});
+
+test('locationTag knows a "Town, State" place is in the United States, so a colony category is not the tag', () => {
+  const places = ['Colonial Forts', 'Point Pleasant, West Virginia', 'Virginia', 'Thirteen Colonies', 'Virginia Colony'];
+  assert.deepEqual(locationTag(places), { tag: 'virginia', project: 'Virginia' });
+  assert.deepEqual(locationTag(['Fort Randolph, Virginia']), { tag: 'virginia', project: 'Virginia' });
+  assert.deepEqual(locationTag(['Erie, Pennsylvania', 'Pennsylvania Colony']), { tag: 'united_states', project: 'United States' });
+  assert.deepEqual(locationTag(['Tbilisi, Georgia']), { tag: 'tbilisi', project: '' }, 'Georgia alone is not taken as the US state');
 });

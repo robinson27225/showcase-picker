@@ -4,6 +4,19 @@ Versions are `0.x` while the page is being tried out. The current version is sho
 `VERSION` and `RELEASED` in `js/config.js`, `version` in `package.json`, and add an entry here (a test checks they agree).
 Documentation-only changes (README) don't get a new version.
 
+## 0.8.2 (2026-12-12)
+Look up fixes on the G2G page:
+- **Big surnames work.** Above 5,000 profiles the earliest birth year and birthplaces were left empty (Reilly has about 6,800). The limit is now 30,000.
+- **Tags:** the One Name Study tags box is filled with the top two birthplaces, as a US, Canadian, or Australian state or province where there is one, otherwise the country. Spellings of one country (Italia, Two Sicilies, and colonial names) are counted together. One Place Study posts tag the top two surnames (was three).
+- **Study leaders** are the managers of the study's Space page, leaving out the project accounts WikiTree-95 and WikiTree-121, or the coordinator on the surname's genealogy page. With neither, or with the page marked "Needs Coordinator", a new box is ticked and the post says the study needs a coordinator.
+- **One Place Study surnames:** when the study's category has no profiles in WikiTree+ (for example Fort Randolph, Virginia), they are counted from the profiles with a birth, death, or marriage there.
+- **Location tag:** a study or cemetery written "Town, State" is known to be in the United States, so Fort Randolph, Virginia is tagged `virginia`, not `virginia_colony`.
+- **One Name Study picture description:** "word cloud of surnames in the shape of the WikiTree logo".
+
+## 0.8.1 (2026-12-12)
+- **New One Name Study picture:** AZPL-31.png, in the G2G post and the social media page wiki row.
+- **G2G page buttons:** "Get the links to this week's posts from the sheet" and "Look up facts on WikiTree+" are solid dark green (#25422B) with white text, and "Clear this form" is a gold button.
+
 ## 0.8.0 (2026-12-10)
 G2G post changes, all four showcases:
 - **The picture sits to the right of the second paragraph, 250 pixels wide** ("The ... Name Study is this week's ...", "The ... One Place Study ...", "The ... Project is this week's ...", "This week's Cemetery Showcase ..."), in the preview and in the pasted text. New default pictures and descriptions: One Name Study keeps Steve_s_Tools-50.png ("word cloud of surnames in the shape of a tree"), One Place Study FIFW-49.png ("A map with a location pin, on a gold circle"), Cemetery FIFW-35.png ("A dark granite headstone with a vase of yellow flowers on each side, on a gold circle"). A different picture gets the standard graphic description instead.

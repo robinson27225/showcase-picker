@@ -36,7 +36,7 @@ test('the placeholder cells equal the ones in the templates file for all four sh
 });
 
 test('ONS: the Space name takes underscores, the shown name keeps its spaces, accents, and apostrophes', () => {
-  assert.equal(subject(wikiRow('ons', { surname: 'Van Orden' }, '2026-12-08')), "!{{Tag Link|One_Name_Studies}}<br>'''[[Space:Van_Orden_Name_Study|Van Orden]]'''<br>[[Image:Steve_s_Tools-50.png|125px]]");
+  assert.equal(subject(wikiRow('ons', { surname: 'Van Orden' }, '2026-12-08')), "!{{Tag Link|One_Name_Studies}}<br>'''[[Space:Van_Orden_Name_Study|Van Orden]]'''<br>[[Image:AZPL-31.png|125px]]");
   assert.match(subject(wikiRow('ons', { surname: "O'Brien" }, '2026-12-08')), /\[\[Space:O'Brien_Name_Study\|O'Brien\]\]/);
   assert.match(subject(wikiRow('ons', { surname: 'Müller' }, '2026-12-08')), /\[\[Space:Müller_Name_Study\|Müller\]\]/);
   assert.match(subject(wikiRow('ons', { surname: 'Van_Orden' }, '2026-12-08')), /\|Van Orden\]\]/, 'an underscored name from the sheet is shown with a space');
