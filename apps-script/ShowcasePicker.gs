@@ -6,8 +6,8 @@
 // Placeholder names come from the templates in the Social Scheduler (src/templates.ts) and, for the Cemetery
 // Showcase, from the "Fill from sheet" plan (CEMETERY, N, CATEGORY URL). If a template is renamed there, rename it here.
 
-const VERSION = '0.8.3';
-const RELEASED = '2026-12-16';
+const VERSION = '0.8.5';
+const RELEASED = '2026-12-18';
 
 // The web address of the deployed Apps Script backend (ends in /exec). Leave it empty to switch live refresh and saving picks off: the page then
 // shows the data in data/data.js. It is an address, not a secret.
@@ -813,6 +813,28 @@ function assemble(raws, trello, generatedAt, placeInfo = null) {
   return out;
 }
 
+// ---- js/g2gid.js
+// The G2G post number of a showcase: where it is kept in the schedule sheet and how a typed link or number is read. No imports, so the
+// G2G page, the picker page, and the Apps Script backend can all use it. (js/writeplan.js plans the save; js/sheetlinks.js reads it back.)
+
+const G2G_HEADER = 'G2G post';
+
+/** Per showcase: the tab, the header of its date column, and the header of the column that names the study. (js/sheetlinks.js reads the same tabs; a test keeps the two lists equal.) */
+const G2G_TABS = {
+  ons: { tab: 'ONS Showcase', dateHeader: 'Date of Post', nameHeader: 'ONS' },
+  ops: { tab: 'OPS Showcase', dateHeader: 'Date of Post', nameHeader: 'Study' },
+  projects: { tab: 'Project Showcase', dateHeader: 'Post Week', nameHeader: 'Project' },
+  cemeteries: { tab: 'Cemetery Showcase', dateHeader: 'Post date (Fri)', nameHeader: 'Cemetery category name' },
+};
+
+/** The number of a G2G post from its link (with or without the title after the number) or from the number alone; '' for anything else. */
+function g2gId(value) {
+  const text = String(value == null ? '' : value).trim();
+  const bare = /^\d{1,3}(,\d{3})+$/.test(text) ? text.replace(/,/g, '') : text; // a number a sheet showed with thousands commas
+  const m = bare.match(/^(?:(?:https?:\/\/)?(?:www\.)?wikitree\.com\/g2g\/)?(\d{3,})(?:[/?#]\S*)?$/i);
+  return m ? m[1] : '';
+}
+
 // ---- js/writeplan.js
 // Works out exactly what a pick would write, without writing anything. Pure: the Apps Script backend reads the tabs and the
 // Trello cards, hands them here, shows the answer for confirmation, and only then applies it.
@@ -915,8 +937,10 @@ function planOns({ table, iso, name, profileSurnames = null }) {
  * Cemetery Showcase: the cemetery name (column C) and profile count (column E) of the row whose date is the Friday. The
  * category link (column D) is a formula that spills down from the first row, and Status and Notes are Azure's, so those
  * are left alone. When the profile count is not known, the old count is cleared rather than left next to a new name.
+ * When the pick's region is given and is not the week's region, the Region cell (column B, a formula per row that gives the
+ * rotation) is replaced by the pick's region for that week only; the other weeks keep the rotation.
  */
-function planCemetery({ table, iso, name, profiles }) {
+function planCemetery({ table, iso, name, profiles, region }) {
   const bad = checkDate('cemeteries', iso);
   if (bad) return fail(bad);
   const cemetery = clean(name);
@@ -940,9 +964,48 @@ function planCemetery({ table, iso, name, profiles }) {
       from: oldCount, to: count == null ? '(blank)' : count.toLocaleString('en-US'), value: count == null ? '' : count,
     });
   }
+  const wanted = regionName(region);
+  const regionAt = (table[0] || []).map((h) => clean(h).toLowerCase()).indexOf('region (rotation)');
+  const oldRegion = regionAt >= 0 ? clean(row[regionAt]) : '';
   const notes = ['The category link, Theme match, Status and Notes are not changed.'];
+  if (wanted && regionAt < 0) notes.push('The Region column was not found, so the region was not changed.');
+  else if (wanted && nameKey(regionName(oldRegion)) !== nameKey(wanted)) {
+    const to = `${wanted}, Cemeteries`;
+    changes.unshift({ type: 'sheet', sheet: 'Cemetery Showcase', cell: `${colLetter(regionAt)}${hit.row + 1}`, label: `Cemetery Showcase, ${formatDate(iso)}: region`, from: oldRegion, to, value: to });
+    notes.push(`The region for ${formatDate(iso)} changes from ${regionName(oldRegion) || '(blank)'} to ${wanted}. The other weeks keep the rotation.`);
+  } else if (!wanted && oldName !== cemetery) {
+    notes.push('No region was given for this pick, so the Region cell is not changed. Check that it fits.');
+  }
   if (!changes.length) notes.unshift(`${formatDate(iso)} already has ${cemetery}, so nothing changes.`);
   if (count == null && changes.length) notes.push('The profile count was not known, so the old count is cleared. Type the new one in the sheet.');
+  return { ok: true, error: '', changes, conflicts: [], notes };
+}
+
+/**
+ * Cemetery Showcase, after the week: every Friday before today that has a cemetery and still says Proposed (or nothing)
+ * becomes Posted. Any other status Azure typed (for example Skipped) is left as it is. The picker cannot see whether a
+ * post really went out, so the confirmation says so.
+ */
+function planPastWeeks({ table, todayISO }) {
+  const { idx, error } = columns(table, { date: 'Post date (Fri)', name: 'Cemetery category name', status: 'Status' });
+  if (error) return fail(error);
+  const changes = [];
+  const kept = [];
+  let noCemetery = 0;
+  table.forEach((row, i) => {
+    if (i === 0) return;
+    const iso = normalizeDate(clean(row[idx.date]));
+    if (!iso || iso >= todayISO) return;
+    if (!clean(row[idx.name])) { noCemetery += 1; return; }
+    const status = clean(row[idx.status]);
+    if (/^posted$/i.test(status)) return;
+    if (status && !/^proposed$/i.test(status)) { kept.push(`${formatDate(iso)} (${status})`); return; }
+    changes.push({ type: 'sheet', sheet: 'Cemetery Showcase', cell: `${colLetter(idx.status)}${i + 1}`, label: `Cemetery Showcase, ${formatDate(iso)}: status`, from: status, to: 'Posted', value: 'Posted' });
+  });
+  const notes = ['Only Fridays before today that have a cemetery and say Proposed (or nothing) are changed. The picker cannot see whether a post went out; the Social Scheduler shows that.'];
+  if (kept.length) notes.push(`Left as typed: ${kept.join(', ')}.`);
+  if (noCemetery) notes.push(`${noCemetery} past ${noCemetery === 1 ? 'Friday has' : 'Fridays have'} no cemetery and ${noCemetery === 1 ? 'was' : 'were'} left alone.`);
+  if (!changes.length) notes.unshift('Every past Friday with a cemetery already says Posted, so nothing changes.');
   return { ok: true, error: '', changes, conflicts: [], notes };
 }
 
@@ -1017,8 +1080,96 @@ function planOps({ places, iso, name, cardId, replaceOther = false, hour = 9, of
   return { ok: true, error: '', changes, conflicts, notes };
 }
 
+// ------------------------------------------------------------------------------------------------------------ G2G post number
+// After a showcase's G2G post is up, the person who made it pastes its link or number on the G2G page. It is kept in the
+// showcase's own tab, in the row of the post date, under this header. The Copy wiki row button reads it back for {{G2GLink|}}.
+
+/**
+ * Saves a G2G post number in the showcase's own tab, in the row whose date is the showcase date. The "G2G post" column is added
+ * at the end of the tab when it is not there yet. A different number already in the cell is a conflict (replaceable) unless
+ * `replace` is true. Returns the usual plan plus { id, rowName, tab, existing }.
+ */
+function planG2gId({ table, kind, iso, value, replace = false }) {
+  const spec = G2G_TABS[kind];
+  if (!spec) return fail('There is no G2G post column for that showcase.');
+  const bad = checkDate(kind, iso);
+  if (bad) return fail(bad);
+  const id = g2gId(value);
+  if (!id) return fail('That is not a G2G post link or number. Paste the post\'s address (https://www.wikitree.com/g2g/2171234/...) or just the number.');
+  const { idx, error } = columns(table, { date: spec.dateHeader });
+  if (error) return fail(error);
+  const hit = rowForDate(table, idx.date, iso, `The ${spec.tab} tab`);
+  if (hit.error) return fail(hit.error);
+  const headers = (table[0] || []).map((h) => clean(h).toLowerCase());
+  const nameAt = headers.indexOf(spec.nameHeader.toLowerCase());
+  const rowName = nameAt >= 0 ? clean(table[hit.row][nameAt]) : '';
+  let at = headers.indexOf(G2G_HEADER.toLowerCase());
+  const changes = [];
+  const notes = [];
+  const base = { id, rowName, tab: spec.tab, existing: '' };
+  if (at < 0) {
+    at = headers.length;
+    changes.push({ type: 'sheet', sheet: spec.tab, cell: `${colLetter(at)}1`, label: `${spec.tab}: new column "${G2G_HEADER}"`, from: '(none)', to: G2G_HEADER, value: G2G_HEADER });
+    notes.push(`The ${spec.tab} tab has no "${G2G_HEADER}" column yet, so it is added at the end (column ${colLetter(at)}).`);
+  }
+  const old = clean(table[hit.row][at]);
+  base.existing = g2gId(old) || old; // a number a sheet showed with commas is reported without them
+  if (old && g2gId(old) === id) {
+    notes.push(`${formatDate(iso)} already has G2G post ${id}, so nothing changes.`);
+    return { ok: true, error: '', changes, conflicts: [], notes, ...base };
+  }
+  const conflicts = old && !replace ? [{ replaceable: true, message: `${spec.tab} already has "${base.existing}" as the G2G post for ${formatDate(iso)}${rowName ? ` (${rowName})` : ''}. Replace it with ${id}?` }] : [];
+  changes.push({ type: 'sheet', sheet: spec.tab, cell: `${colLetter(at)}${hit.row + 1}`, label: `${spec.tab}, ${formatDate(iso)}: G2G post`, from: old || '(blank)', to: id, value: Number(id) });
+  return { ok: true, error: '', changes, conflicts, notes, ...base };
+}
+
 /** A fingerprint of a plan's changes, so a write can be refused when the sheet changed after the confirmation was shown. */
 const planKey = (changes) => JSON.stringify(changes.map((c) => (c.type === 'sheet' ? [c.sheet, c.cell, c.from, c.value] : [c.cardId, c.from, c.due])));
+
+// ---- js/team.js
+// Who may sign in to the Showcase Picker and the G2G post page: the WikiTree IDs below, signed in with WikiTree (the way the Challenge Kit and
+// the Marathon Kit do it). No imports, so the Apps Script backend (which decides) and the tests share this one list. The page never needs it:
+// WikiTree says who signed in, and only the backend checks the list. To let someone in, add their WikiTree ID here, run `npm run script`,
+// paste the new ShowcasePicker.gs into Apps Script, and deploy a new version.
+
+// The WikiTree Team (the Docs:Team_Member_Responsibilities page, and the Challenge Kit's list of Team members).
+const WIKITREE_TEAM = {
+  'Robinson-27225': 'Azure Robinson',
+  'Brown-8212': 'Abby Glann',
+  'Trtnik-2': 'Aleš Trtnik',
+  'Ko-31': 'Betsy Ko',
+  'Casey-1': 'Casey-1',
+  'Whitten-1': 'Chris Whitten',
+  'Weatherall-96': 'Elaine Martzen',
+  'Langholf-2': 'Eowyn Langholf',
+  'Nelson-3486': 'Jamie Nelson',
+  'Fiscus-32': 'Julie Ricketts',
+  'Bech-2': 'Paul Bech',
+  'Harris-5439': 'Steven Harris',
+};
+
+// Others Azure has added: the people who help with the showcases and their G2G posts.
+const SHOWCASE_HELPERS = {
+  'Macklem-13': 'Macklem-13',
+  'Wall-7415': 'Wall-7415',
+  'Tucker-11084': 'Tucker-11084',
+  'Craig-4574': 'Craig-4574',
+  'Astle-368': 'Marilyn Astle',
+  'Anonymous-4919': 'Anonymous-4919',
+  'Dodge-4214': 'Dodge-4214',
+};
+
+/** A WikiTree ID in one shape for comparing: spaces to underscores, lower case. */
+function teamKey(id) {
+  return String(id || '').trim().replace(/ /g, '_').toLowerCase();
+}
+
+/** True when the WikiTree ID is on either list above. */
+function onTeamList(id) {
+  const key = teamKey(id);
+  if (!key) return false;
+  return [WIKITREE_TEAM, SHOWCASE_HELPERS].some((list) => Object.keys(list).some((k) => teamKey(k) === key));
+}
 
 // ---- apps-script/handlers.gs
 // Showcase Picker backend: the part that talks to Google Sheets, Trello, and the page.
@@ -1027,11 +1178,16 @@ const planKey = (changes) => JSON.stringify(changes.map((c) => (c.type === 'shee
 // writeplan) in ShowcasePicker.gs, which is the one file to paste into the Apps Script editor. Do not edit that file.
 //
 // What it does, and only this:
-//   action "ping"     checks the code.
+//   action "login"    the page passes on the one-time code WikiTree gave the browser; this script asks WikiTree who it is, checks the
+//                     WikiTree ID against the list in js/team.js, and gives back a sign-in token (kept six hours).
+//   action "ping"     checks the sign-in.
 //   action "data"     returns the data the page uses, from a cache when it is under CACHE_SECONDS old.
 //   action "refresh"  reads the sheets and Trello again and returns the fresh data.
-//   action "pick"     with confirm false, says exactly what would be written; with confirm true, writes it.
-// Every action needs the code. The code, the Trello key and the Trello token live in Script Properties
+//   action "g2gid"    saves the number of a showcase's G2G post in that showcase's own tab (the G2G page's save box).
+//   action "pick"     with confirm false, says exactly what would be written; with confirm true, writes it. kind "closeout"
+//                     marks the past Fridays of the Cemetery Showcase tab Posted.
+// Every action except "login" needs the token from a login. Anyone can reach this web address, but a request is refused unless WikiTree
+// has confirmed the sign-in and the WikiTree ID is on the list. The Trello key and the Trello token live in Script Properties
 // (Project Settings in the editor), never in this file and never in the page.
 
 var CONFIG = {
@@ -1045,8 +1201,9 @@ var CONFIG = {
   dueHour: 9,
   cacheSeconds: 21600,
   cacheChunk: 30000,
-  maxFailures: 8,
-  lockoutSeconds: 600,
+  signedInSeconds: 21600, // six hours, the longest Google keeps a cache entry
+  wikiTreeApi: 'https://api.wikitree.com/api.php',
+  wikiTreeAppId: 'ShowcasePicker',
 };
 
 // ------------------------------------------------------------------------------------------------------------ web app
@@ -1079,7 +1236,7 @@ function jsonOut(obj) {
 function scrub(text) {
   var props = PropertiesService.getScriptProperties();
   var out = String(text);
-  ['TRELLO_KEY', 'TRELLO_TOKEN', 'HOST_CODE'].forEach(function (name) {
+  ['TRELLO_KEY', 'TRELLO_TOKEN'].forEach(function (name) {
     var v = props.getProperty(name);
     if (v) out = out.split(v).join('(hidden)');
   });
@@ -1087,7 +1244,8 @@ function scrub(text) {
 }
 
 function handle(body) {
-  var denied = checkCode(body.code);
+  if (body.action === 'login') return login(body);
+  var denied = checkSignIn(body.token);
   if (denied) return denied;
   switch (body.action) {
     case 'ping':
@@ -1098,34 +1256,49 @@ function handle(body) {
       return dataReply(true);
     case 'pick':
       return pick(body);
+    case 'g2gid':
+      return saveG2gId(body);
     default:
       return { ok: false, error: 'Unknown action.' };
   }
 }
 
-// ------------------------------------------------------------------------------------------------------------ the code
+// ------------------------------------------------------------------------------------------------------------ signing in
 
-function safeEqual(a, b) {
-  var x = String(a);
-  var y = String(b);
-  var diff = x.length ^ y.length;
-  for (var i = 0; i < Math.max(x.length, y.length); i++) diff |= (x.charCodeAt(i) || 0) ^ (y.charCodeAt(i) || 0);
-  return diff === 0;
+/** Asks WikiTree (the same call the Tree Apps use) who a one-time sign-in code belongs to. */
+function askWikiTree(params) {
+  var payload = { appId: CONFIG.wikiTreeAppId };
+  Object.keys(params).forEach(function (k) { payload[k] = params[k]; });
+  var res = UrlFetchApp.fetch(CONFIG.wikiTreeApi, { method: 'post', payload: payload, muteHttpExceptions: true });
+  if (res.getResponseCode() !== 200) throw new Error('WikiTree answered ' + res.getResponseCode());
+  return JSON.parse(res.getContentText());
 }
 
-/** Returns a reply to send when the code is missing, wrong, or locked out; null when it is right. */
-function checkCode(code) {
-  var expected = PropertiesService.getScriptProperties().getProperty('HOST_CODE');
-  if (!expected) return { ok: false, error: 'The code has not been set in the script. Add HOST_CODE under Project Settings, Script Properties.' };
-  var cache = CacheService.getScriptCache();
-  var failures = Number(cache.get('failures') || 0);
-  if (failures >= CONFIG.maxFailures) return { ok: false, error: 'Too many wrong codes. Wait ten minutes and try again.', locked: true };
-  if (typeof code === 'string' && code && safeEqual(code, expected)) {
-    if (failures) cache.remove('failures');
-    return null;
+/** The page passes on the code WikiTree gave the browser, and WikiTree itself says whose it is, so a page cannot claim to be someone else. */
+function login(body) {
+  var authcode = String(body.authcode || '');
+  if (!/^[\w.~%+\/=-]{4,500}$/.test(authcode)) return { ok: false, error: 'The WikiTree sign-in did not work. Please try again.', loginFailed: true };
+  var answer;
+  try {
+    answer = askWikiTree({ action: 'clientLogin', authcode: authcode }).clientLogin || {};
+  } catch (err) {
+    return { ok: false, error: 'WikiTree did not answer. Please try signing in again in a minute.', loginFailed: true };
   }
-  cache.put('failures', String(failures + 1), CONFIG.lockoutSeconds);
-  return { ok: false, error: 'That code was not right.', badCode: true };
+  if (!/^success$/i.test(String(answer.result)) || !answer.username) return { ok: false, error: 'The WikiTree sign-in did not work. Please try again.', loginFailed: true };
+  var id = String(answer.username);
+  if (!onTeamList(id)) {
+    return { ok: false, notTeam: true, error: 'You are signed in to WikiTree as ' + id + ', which is not on the Showcase Picker\'s list. If you are on the WikiTree Team or help with the showcases, ask Azure Robinson (Robinson-27225) to add you.' };
+  }
+  var token = Utilities.getUuid() + Utilities.getUuid();
+  CacheService.getScriptCache().put('in:' + token, id, CONFIG.signedInSeconds);
+  return { ok: true, token: token, id: id };
+}
+
+/** Returns a reply to send when the token is missing, unknown, expired, or its WikiTree ID has left the list; null when it is fine. */
+function checkSignIn(token) {
+  var id = /^[\w-]{20,100}$/.test(String(token || '')) ? CacheService.getScriptCache().get('in:' + token) : null;
+  if (!id || !onTeamList(id)) return { ok: false, error: 'Please sign in with WikiTree again.', signedOut: true };
+  return null;
 }
 
 // ------------------------------------------------------------------------------------------------------------ the data
@@ -1325,7 +1498,8 @@ function planPick(body) {
   var iso = String(body.date || '');
   var book = SpreadsheetApp.openById(CONFIG.scheduleSheetId);
   if (kind === 'ons') return planOns({ table: tab(book, 'ONS Showcase'), iso: iso, name: body.name, profileSurnames: profileSurnames(book) });
-  if (kind === 'cemeteries') return planCemetery({ table: tab(book, 'Cemetery Showcase'), iso: iso, name: body.name, profiles: body.profiles });
+  if (kind === 'cemeteries') return planCemetery({ table: tab(book, 'Cemetery Showcase'), iso: iso, name: body.name, profiles: body.profiles, region: body.region });
+  if (kind === 'closeout') return planPastWeeks({ table: tab(book, 'Cemetery Showcase'), todayISO: Utilities.formatDate(new Date(), CONFIG.timezone, 'yyyy-MM-dd') });
   if (kind === 'projects') return planProject({ table: tab(book, 'Project Showcase'), iso: iso, name: body.name });
   if (kind === 'ops') {
     var trello = readTrello(new Date().toISOString());
@@ -1375,6 +1549,27 @@ function pick(body) {
   return reply;
 }
 
+/**
+ * Saves a G2G post number in the showcase's own tab. One step (no separate confirmation): the person pressed Save on purpose.
+ * A different number already there is not replaced unless the page asks again with replace true (needsReplace says so).
+ */
+function saveG2gId(body) {
+  var spec = G2G_TABS[body.kind];
+  if (!spec) return { ok: false, error: 'There is no G2G post column for that showcase.' };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var book = SpreadsheetApp.openById(CONFIG.scheduleSheetId);
+    var plan = planG2gId({ table: tab(book, spec.tab), kind: body.kind, iso: String(body.date || ''), value: body.value, replace: body.replace === true });
+    if (!plan.ok) return { ok: false, error: plan.error };
+    if (plan.conflicts.length) return { ok: false, needsReplace: true, existing: plan.existing, id: plan.id, error: plan.conflicts[0].message };
+    var applied = plan.changes.map(applyChange);
+    return { ok: true, id: plan.id, tab: plan.tab, rowName: plan.rowName, unchanged: plan.changes.length === 0, applied: applied, notes: plan.notes };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function describeChange(change) {
   return { label: change.label, from: change.from, to: change.to };
 }
@@ -1388,16 +1583,23 @@ function describeChange(change) {
  */
 function checkSetup() {
   var props = PropertiesService.getScriptProperties();
-  ['HOST_CODE', 'TRELLO_KEY', 'TRELLO_TOKEN'].forEach(function (name) {
+  ['TRELLO_KEY', 'TRELLO_TOKEN'].forEach(function (name) {
     Logger.log(name + ': ' + (props.getProperty(name) ? 'set' : 'MISSING (add it under Project Settings, Script Properties)'));
   });
+  var listed = Object.keys(WIKITREE_TEAM).length + Object.keys(SHOWCASE_HELPERS).length;
+  Logger.log('Sign-in list (js/team.js): ' + listed + ' WikiTree IDs');
+  try {
+    Logger.log('WikiTree answers this script: ' + (askWikiTree({ action: 'clientLogin', authcode: 'test' }).clientLogin ? 'yes' : 'no'));
+  } catch (err) {
+    Logger.log('WikiTree answers this script: NO (' + scrub(err && err.message ? err.message : String(err)) + ')');
+  }
   var look = function (book, label, names) {
     names.forEach(function (name) {
       var sheet = book.getSheetByName(name);
       Logger.log(label + ' tab "' + name + '": ' + (sheet ? sheet.getLastRow() + ' rows' : 'NOT FOUND'));
     });
   };
-  look(SpreadsheetApp.openById(CONFIG.scheduleSheetId), 'Social Media Post Schedule', ['Project Showcase', 'Upcoming', 'ONS Profiles', 'ONS Showcase', 'Cemetery Showcase', 'Cemetery Candidates']);
+  look(SpreadsheetApp.openById(CONFIG.scheduleSheetId), 'Social Media Post Schedule', ['Project Showcase', 'Upcoming', 'ONS Profiles', 'ONS Showcase', 'OPS Showcase', 'Cemetery Showcase', 'Cemetery Candidates']);
   look(SpreadsheetApp.openById(CONFIG.abbySheetId), "Abby's schedule", [CONFIG.abbyTab]);
   try {
     var lists = trelloGet('/boards/' + CONFIG.trelloBoard + '/lists', { filter: 'open', fields: 'name' });

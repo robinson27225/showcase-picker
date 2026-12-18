@@ -7,41 +7,73 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { scriptBundle } from '../tools/script-bundle.mjs';
-import { SECRETS, fixtureTabs, sandbox } from './helpers/gas-sandbox.js';
+import { SECRETS, TOKEN, fixtureTabs, sandbox } from './helpers/gas-sandbox.js';
+import { onTeamList } from '../js/team.js';
 
 test('apps-script/ShowcasePicker.gs is up to date with js/ and handlers.gs (run "npm run script" if this fails)', () => {
   assert.equal(readFileSync(new URL('../apps-script/ShowcasePicker.gs', import.meta.url), 'utf8'), scriptBundle());
 });
 
-const code = SECRETS.HOST_CODE;
+const token = TOKEN;
 
-test('the code: missing and wrong codes are refused, and eight wrong ones lock everyone out for a while', () => {
+test('signing in: no token, a made-up token, and a token that ran out are all refused before anything is read', () => {
   const s = sandbox();
-  assert.equal(s.post({ action: 'data' }).badCode, true);
-  assert.equal(s.post({ action: 'data', code: 'nope' }).ok, false);
-  assert.equal(s.calls.fetch, 0, 'nothing is read before the code is checked');
-  for (let i = 0; i < 6; i++) s.post({ action: 'ping', code: 'nope' });
-  assert.equal(s.post({ action: 'ping', code }).locked, true);
+  assert.equal(s.post({ action: 'data' }).signedOut, true);
+  assert.equal(s.post({ action: 'data', token: 'nope' }).signedOut, true);
+  assert.equal(s.post({ action: 'data', token: 'x'.repeat(40) }).signedOut, true);
+  assert.equal(s.calls.fetch, 0, 'nothing is read before the sign-in is checked');
+  const out = sandbox({ signedIn: false });
+  assert.equal(out.post({ action: 'ping', token }).signedOut, true);
+  assert.equal(s.post({ action: 'ping', token }).ok, true);
 });
 
-test('the code: a right code works and clears the count of wrong ones', () => {
-  const s = sandbox();
-  for (let i = 0; i < 5; i++) s.post({ action: 'ping', code: 'nope' });
-  assert.equal(s.post({ action: 'ping', code }).ok, true);
-  for (let i = 0; i < 5; i++) s.post({ action: 'ping', code: 'nope' });
-  assert.equal(s.post({ action: 'ping', code }).ok, true);
+test('login: WikiTree says whose one-time code it is, and a WikiTree ID on the list gets a token that works', () => {
+  const s = sandbox({ signedIn: false });
+  const r = s.post({ action: 'login', authcode: 'ok-Wall-7415' });
+  assert.equal(r.ok, true);
+  assert.equal(r.id, 'Wall-7415');
+  assert.match(r.token, /^[\w-]{40,}$/);
+  assert.equal(s.calls.wikitree[0].action, 'clientLogin');
+  assert.equal(s.calls.wikitree[0].appId, 'ShowcasePicker');
+  assert.equal(s.post({ action: 'ping', token: r.token }).ok, true);
+  assert.equal(s.post({ action: 'data', token: r.token }).ok, true);
 });
 
-test('no code set in the script: says so instead of letting anyone in', () => {
-  const s = sandbox({ props: { TRELLO_KEY: 'k', TRELLO_TOKEN: 't' } });
-  const r = s.post({ action: 'data', code: '' });
-  assert.equal(r.ok, false);
-  assert.match(r.error, /HOST_CODE/);
+test('login: a WikiTree ID that is not on the list, a code WikiTree refuses, and a badly shaped code are all turned away', () => {
+  const s = sandbox({ signedIn: false });
+  const stranger = s.post({ action: 'login', authcode: 'ok-Smith-1234' });
+  assert.equal(stranger.ok, false);
+  assert.equal(stranger.notTeam, true);
+  assert.match(stranger.error, /Smith-1234.*Robinson-27225/);
+  assert.equal(stranger.token, undefined);
+  assert.equal(s.post({ action: 'login', authcode: 'forged-code-1' }).loginFailed, true);
+  assert.equal(s.post({ action: 'login', authcode: '' }).loginFailed, true);
+  assert.equal(s.post({ action: 'login', authcode: '<script>' }).loginFailed, true);
+  assert.equal(s.post({ action: 'login' }).loginFailed, true);
+  assert.equal(s.calls.wikitree.length, 2, 'a badly shaped code never reaches WikiTree');
+});
+
+test('login: the same WikiTree ID in another spelling or case is the same person', () => {
+  const s = sandbox({ signedIn: false });
+  assert.equal(s.post({ action: 'login', authcode: 'ok-robinson-27225' }).ok, true);
+  assert.equal(s.post({ action: 'login', authcode: 'ok-Anonymous-4919' }).ok, true);
+});
+
+test('the sign-in list: the WikiTree Team, Azure, and the helpers Azure named can sign in; strangers cannot', () => {
+  for (const id of ['Robinson-27225', 'Brown-8212', 'Trtnik-2', 'Ko-31', 'Whitten-1', 'Weatherall-96', 'Langholf-2', 'Nelson-3486', 'Fiscus-32', 'Bech-2', 'Harris-5439',
+    'Macklem-13', 'Wall-7415', 'Tucker-11084', 'Craig-4574', 'Astle-368', 'Anonymous-4919', 'Dodge-4214']) assert.equal(onTeamList(id), true, id);
+  for (const id of ['Smith-1', 'Robinson-2722', '', null, undefined]) assert.equal(onTeamList(id), false, String(id));
+});
+
+test('a token whose WikiTree ID is taken off the list stops working', () => {
+  const s = sandbox();
+  s.cacheStore.set('in:' + 'z'.repeat(40), 'Smith-1234');
+  assert.equal(s.post({ action: 'ping', token: 'z'.repeat(40) }).signedOut, true);
 });
 
 test('data: built from the sheets and the board, cached in pieces under 100 KB, and refresh reads again', () => {
   const s = sandbox();
-  const first = s.post({ action: 'data', code });
+  const first = s.post({ action: 'data', token });
   assert.equal(first.ok, true);
   assert.equal(first.cached, false);
   assert.deepEqual(Object.keys(first.data).sort(), ['cemeteries', 'generatedAt', 'live', 'ons', 'ops', 'projects', 'themes']);
@@ -55,29 +87,29 @@ test('data: built from the sheets and the board, cached in pieces under 100 KB, 
   const fetched = s.calls.fetch;
   assert.equal(fetched, 3, 'one call for the lists and one for the cards of each of the two lists');
 
-  const second = s.post({ action: 'data', code });
+  const second = s.post({ action: 'data', token });
   assert.equal(second.cached, true);
   assert.equal(s.calls.fetch, fetched);
   assert.deepEqual(second.data.ops.places, first.data.ops.places);
 
-  const third = s.post({ action: 'refresh', code });
+  const third = s.post({ action: 'refresh', token });
   assert.equal(third.cached, false);
   assert.equal(s.calls.fetch, fetched + 3);
 });
 
 test('continents: WikiTree+ is asked only when needed, once per refresh, and a failure is a warning, not an error', () => {
   const s = sandbox();
-  const first = s.post({ action: 'data', code });
+  const first = s.post({ action: 'data', token });
   assert.equal(s.calls.plus.length, 1);
   assert.match(s.calls.plus[0], /^https:\/\/plus\.wikitree\.com\/Categories\/CIBOnePlaceStudy\.json\?appID=ShowcasePicker$/);
   const by = Object.fromEntries(first.data.ops.places.map((p) => [p.name, p.continent]));
   assert.equal(by['Porto, Norte'], 'Europe');
   assert.equal(by['Kilmarnock, Ayrshire'], 'Europe');
-  s.post({ action: 'data', code }); // cached: no second download
+  s.post({ action: 'data', token }); // cached: no second download
   assert.equal(s.calls.plus.length, 1);
 
   const down = sandbox({ plusStatus: 429 });
-  const r = down.post({ action: 'data', code });
+  const r = down.post({ action: 'data', token });
   assert.equal(r.ok, true);
   assert.ok(r.data.ops.warnings.some((w) => /could not be read \(HTTP 429\)/.test(w.message)));
   assert.equal(down.calls.plus.length, 1, 'one failed try per refresh, not one per place');
@@ -87,14 +119,14 @@ test('data: a big board still caches, because the value is split into pieces', (
   const tabs = fixtureTabs();
   for (let i = 0; i < 900; i++) tabs.trello.cards.push({ id: `z${i}`, name: `Place number ${i}, Ontario`, due: null, desc: `https://www.wikitree.com/wiki/Space:Place_number_${i},_Ontario_One_Place_Study`, idList: 'L1', pos: 100 + i });
   const s = sandbox({ tabs });
-  assert.equal(s.post({ action: 'data', code }).cached, false);
+  assert.equal(s.post({ action: 'data', token }).cached, false);
   assert.ok([...s.cacheStore.keys()].filter((k) => k.startsWith('data:')).length > 3);
-  assert.equal(s.post({ action: 'data', code }).cached, true);
+  assert.equal(s.post({ action: 'data', token }).cached, true);
 });
 
 test('Trello is read with the key and token in a header, never in the address', () => {
   const s = sandbox();
-  s.post({ action: 'data', code });
+  s.post({ action: 'data', token });
   for (const call of s.calls.trello) {
     assert.doesNotMatch(call.url, /key|token|abc123|xyz789/);
     assert.match(call.opts.headers.Authorization, /oauth_consumer_key="key-abc123", oauth_token="token-xyz789"/);
@@ -103,27 +135,27 @@ test('Trello is read with the key and token in a header, never in the address', 
 
 test('Trello errors: a refused token says what to check, and nothing secret is ever sent to the page', () => {
   const s = sandbox({ trelloStatus: 401 });
-  const r = s.post({ action: 'data', code });
+  const r = s.post({ action: 'data', token });
   assert.equal(r.ok, false);
   assert.match(r.error, /refused the key or token/);
   for (const text of s.sent) for (const secret of Object.values(SECRETS)) assert.equal(text.includes(secret), false, `a reply contained ${secret}`);
 });
 
 test('missing Trello key: says which property to set', () => {
-  const s = sandbox({ props: { HOST_CODE: code } });
-  assert.match(s.post({ action: 'data', code }).error, /TRELLO_KEY and TRELLO_TOKEN/);
+  const s = sandbox({ props: {} });
+  assert.match(s.post({ action: 'data', token }).error, /TRELLO_KEY and TRELLO_TOKEN/);
 });
 
 test('a missing tab is named in the error', () => {
   const tabs = fixtureTabs();
   delete tabs.schedule['ONS Profiles'];
   const s = sandbox({ tabs });
-  assert.match(s.post({ action: 'data', code }).error, /The tab "ONS Profiles" was not found/);
+  assert.match(s.post({ action: 'data', token }).error, /The tab "ONS Profiles" was not found/);
 });
 
 // ------------------------------------------------------------------------------------------------------------ picks
 
-const pickBody = (extra) => ({ action: 'pick', code, ...extra });
+const pickBody = (extra) => ({ action: 'pick', token, ...extra });
 
 test('pick, ONS: the dry run says what would change and writes nothing; the confirmed write changes only that cell', () => {
   const s = sandbox();
@@ -205,7 +237,7 @@ test('pick: a write is refused when the confirmation does not match what the she
   assert.equal(s.post(pickBody({ kind: 'ons', date: '2026-12-08', name: 'Van Orden', confirm: true })).ok, false, 'no confirmation fingerprint, no write');
 });
 
-test('pick: needs the code, a known kind, and writes nothing for a date on the wrong weekday', () => {
+test('pick: needs a sign-in, a known kind, and writes nothing for a date on the wrong weekday', () => {
   const s = sandbox();
   assert.equal(s.post({ action: 'pick', kind: 'ons', date: '2026-12-08', name: 'X', confirm: true }).ok, false);
   assert.match(s.post(pickBody({ kind: 'weddings', date: '2026-12-08', name: 'X' })).error, /Unknown kind/);
@@ -226,7 +258,9 @@ test('checkSetup: reports what the script can see, says what is missing, and nev
   const s = sandbox();
   s.run('checkSetup');
   const text = s.logs.join('\n');
-  assert.match(text, /HOST_CODE: set/);
+  assert.match(text, /TRELLO_KEY: set/);
+  assert.match(text, /Sign-in list \(js\/team.js\): 19 WikiTree IDs/);
+  assert.match(text, /WikiTree answers this script: yes/);
   assert.match(text, /Project Showcase": 4 rows/);
   assert.match(text, /Trello: 2 lists on the board/);
   assert.match(text, /Trello list "#OnePlaceWednesday": found, 4 open cards/);
@@ -246,5 +280,89 @@ test('a Trello list at the 1000-card limit is reported instead of silently cut o
   const tabs = fixtureTabs();
   for (let i = 0; i < 1000; i++) tabs.trello.cards.push({ id: `q${i}`, name: `Place ${i}`, due: null, desc: '', idList: 'L2', pos: 10 + i });
   const s = sandbox({ tabs });
-  assert.match(s.post({ action: 'data', code }).error, /1000 or more cards/);
+  assert.match(s.post({ action: 'data', token }).error, /1000 or more cards/);
+});
+
+test('pick, cemetery in another region: the week\'s Region cell is written too, and the dry run shows it', () => {
+  const s = sandbox();
+  const body = { kind: 'cemeteries', date: '2026-12-11', name: 'Fairmount Cemetery, Denver, Colorado', profiles: 1200, region: 'Europe' };
+  const dry = s.post(pickBody(body));
+  assert.deepEqual(dry.changes.map((c) => c.label), ['Cemetery Showcase, Fri 11 Dec 2026: region', 'Cemetery Showcase, Fri 11 Dec 2026: cemetery', 'Cemetery Showcase, Fri 11 Dec 2026: profiles']);
+  const done = s.post(pickBody({ ...body, confirm: true, expect: dry.planKey }));
+  assert.equal(done.ok, true);
+  assert.deepEqual(s.tabs.schedule['Cemetery Showcase'][1].slice(0, 3), ['Fri 12/11/2026', 'Europe, Cemeteries', 'Fairmount Cemetery, Denver, Colorado']);
+  assert.equal(done.data.cemeteries.schedule[0].region, 'Europe', 'the refreshed data carries the new region');
+});
+
+test('pick, closeout: past Fridays that say Proposed become Posted after the confirmation, and not before', () => {
+  const s = sandbox();
+  const dry = s.post(pickBody({ kind: 'closeout' }));
+  assert.equal(dry.ok, true);
+  assert.equal(dry.dryRun, true);
+  assert.equal(s.tabs.schedule['Cemetery Showcase'][1][6], 'Proposed', 'a dry run writes nothing');
+  assert.deepEqual(dry.changes, [{ label: 'Cemetery Showcase, Fri 11 Dec 2026: status', from: 'Proposed', to: 'Posted' }]);
+  assert.equal(s.post(pickBody({ kind: 'closeout', confirm: true, expect: 'wrong' })).ok, false);
+  const done = s.post(pickBody({ kind: 'closeout', confirm: true, expect: dry.planKey }));
+  assert.equal(done.ok, true);
+  assert.equal(s.tabs.schedule['Cemetery Showcase'][1][6], 'Posted');
+  assert.equal(s.tabs.schedule['Cemetery Showcase'][1][2], 'Mount Pleasant Cemetery, Toronto, Ontario', 'nothing else changed');
+  assert.deepEqual(s.post(pickBody({ kind: 'closeout' })).changes, [], 'a second time has nothing to change');
+});
+
+// ------------------------------------------------------------------------------------------------------------ G2G post number
+
+const g2gBody = (extra) => ({ action: 'g2gid', token, kind: 'ons', date: '2026-12-08', value: 'https://www.wikitree.com/g2g/2171234/dew', ...extra });
+
+test('g2gid: the number is saved in the showcase\'s own tab, adding the "G2G post" column the first time', () => {
+  const s = sandbox();
+  const r = s.post(g2gBody());
+  assert.equal(r.ok, true);
+  assert.equal(r.id, '2171234');
+  assert.equal(r.tab, 'ONS Showcase');
+  assert.equal(r.rowName, 'Dew');
+  const ons = s.tabs.schedule['ONS Showcase'];
+  assert.deepEqual(ons[0], ['ONS', 'Date of Post', '', 'Link', 'G2G post']);
+  assert.equal(ons[1][4], 2171234);
+  assert.equal(ons[2][4], undefined, 'the other week is untouched');
+  // the second showcase's tab, and a second save the same: nothing changes
+  assert.equal(s.post(g2gBody({ kind: 'ops', date: '2026-12-09', value: '2000002' })).ok, true);
+  assert.equal(s.tabs.schedule['OPS Showcase'][1][4], 2000002);
+  assert.equal(s.post(g2gBody()).unchanged, true);
+});
+
+test('g2gid: a different number already there is not replaced until the page asks again with replace', () => {
+  const s = sandbox();
+  s.post(g2gBody());
+  const again = s.post(g2gBody({ value: '2199999' }));
+  assert.equal(again.ok, false);
+  assert.equal(again.needsReplace, true);
+  assert.equal(again.existing, '2171234');
+  assert.equal(s.tabs.schedule['ONS Showcase'][1][4], 2171234, 'nothing was written');
+  const done = s.post(g2gBody({ value: '2199999', replace: true }));
+  assert.equal(done.ok, true);
+  assert.equal(s.tabs.schedule['ONS Showcase'][1][4], 2199999);
+});
+
+test('g2gid: a bad number, a date with no row, and no sign-in write nothing', () => {
+  const s = sandbox();
+  assert.match(s.post(g2gBody({ value: 'soon' })).error, /not a G2G post link or number/);
+  assert.match(s.post(g2gBody({ date: '2026-12-22' })).error, /no row for/);
+  assert.match(s.post(g2gBody({ kind: 'weddings' })).error, /no G2G post column/);
+  assert.equal(s.post(g2gBody({ token: 'nope' })).signedOut, true);
+  assert.deepEqual(s.tabs.schedule['ONS Showcase'][0], ['ONS', 'Date of Post', '', 'Link'], 'no column was added');
+});
+
+test('g2gid: a helper who signed in with WikiTree (not Azure) can save a number', () => {
+  const s = sandbox({ signedIn: false });
+  const me = s.post({ action: 'login', authcode: 'ok-Dodge-4214' });
+  assert.equal(s.post(g2gBody({ token: me.token })).ok, true);
+  assert.equal(s.tabs.schedule['ONS Showcase'][1][4], 2171234);
+});
+
+test('replies never contain the Trello secrets or a sign-in token other than the one just made, even in an error', () => {
+  const s = sandbox();
+  s.post(g2gBody());
+  s.post(g2gBody({ value: 'soon' }));
+  s.post({ action: 'data', token: 'nope' });
+  for (const text of s.sent) for (const secret of Object.values(SECRETS)) assert.equal(text.includes(secret), false);
 });

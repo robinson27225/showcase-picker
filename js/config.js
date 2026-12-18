@@ -2,8 +2,8 @@
 // Placeholder names come from the templates in the Social Scheduler (src/templates.ts) and, for the Cemetery
 // Showcase, from the "Fill from sheet" plan (CEMETERY, N, CATEGORY URL). If a template is renamed there, rename it here.
 
-export const VERSION = '0.8.3';
-export const RELEASED = '2026-12-16';
+export const VERSION = '0.8.5';
+export const RELEASED = '2026-12-18';
 
 // The web address of the deployed Apps Script backend (ends in /exec). Leave it empty to switch live refresh and saving picks off: the page then
 // shows the data in data/data.js. It is an address, not a secret.

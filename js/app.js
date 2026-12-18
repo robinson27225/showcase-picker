@@ -1,13 +1,15 @@
 // Showcase Picker: the page. Reads the data written by tools/export.mjs, shows one tab per showcase, and copies the
 // placeholder values for a pick. It never writes post text and never sends anything anywhere.
 
-import { VERSION, RELEASED, SOURCE_LINKS, WEEKDAYS, STALE_AFTER_DAYS, CEMETERY_RULES, BACKEND_URL } from './config.js';
+import { VERSION, RELEASED, SOURCE_LINKS, WEEKDAYS, STALE_AFTER_DAYS, CEMETERY_RULES, BACKEND_URL, ROTATION } from './config.js';
 import { addDays, formatDate, formatRange, formatShort, normalizeDate, planningMonday, todayISO } from './dates.js';
 import { CONTINENTS } from './regions.js';
-import { underscored } from './build.js';
+import { nameKey, regionName, underscored } from './build.js';
 import { backendAddress, callBackend } from './backend.js';
+import { browserStorage, createSession, signIn } from './login.js';
+import { fetchSheetRow } from './sheetlinks.js';
 import {
-  g2gFields, g2gLink, placeholderBlock, placesNamedIn, plannedFor, projectsNamedIn, projectStatus, rankCandidates, rankProjects, regionFor, scheduleFor,
+  cemeteryDates, g2gFields, g2gLink, placeholderBlock, placesNamedIn, plannedFor, projectsNamedIn, projectStatus, rankCandidates, rankProjects, regionFor, scheduleFor,
   studyDates, suggestOps, themeMatches, weeksSince, wikiRow, wikiRows,
 } from './model.js';
 
@@ -425,7 +427,13 @@ function cemeteryRows() {
   if (!d) return [];
   const f = state.filter.cemeteries;
   const region = f.region == null ? cemeteryRegion() : f.region;
-  return rankCandidates({ candidates: d.candidates, schedule: d.schedule, region, targetISO: state.target.cemeteries });
+  // A cemetery already on the schedule drops off the candidate list when it is rebuilt, so the schedule's own rows are added to
+  // the table: that is where their showcase dates show. They count as used (so they do not qualify) unless they are this date's own.
+  const listed = new Set(d.candidates.map((c) => nameKey(c.name)));
+  const scheduled = d.schedule.filter((r) => r.name && !listed.has(nameKey(r.name)))
+    .map((r) => ({ name: r.name, region: r.region, profiles: r.profiles, url: r.url }));
+  return rankCandidates({ candidates: d.candidates.concat(scheduled), schedule: d.schedule, region, targetISO: state.target.cemeteries })
+    .map((c) => ({ ...c, ...cemeteryDates(c.name, d.schedule, TODAY) }));
 }
 
 const cemeteryColumns = [
@@ -433,9 +441,26 @@ const cemeteryColumns = [
   { key: 'cemetery', label: 'Cemetery', sort: (c) => c.name, cell: (c) => link(c.url, c.name) },
   { key: 'region', label: 'Region', sort: (c) => c.region, cell: (c) => esc(c.region) },
   { key: 'profiles', label: 'Profiles', num: true, sort: (c) => c.profiles, cell: (c) => `<span class="mono">${fmtNum(c.profiles)}</span>` },
+  { key: 'last', label: 'Last featured', sort: (c) => c.last || '', cell: (c) => (c.last ? `<span class="mono">${esc(formatShort(c.last))}</span>` : '<span class="sp-muted">never</span>') },
+  { key: 'next', label: 'Next scheduled', sort: (c) => c.next || '', cell: (c) => (c.next ? `<span class="mono">${esc(formatShort(c.next))}</span>` : '<span class="sp-muted">nothing scheduled</span>') },
   { key: 'status', label: 'Status', sort: (c) => Number(!c.eligible), cell: (c) => (c.eligible ? badge('Qualifies', 'green') : badge(c.reason, 'gold')) },
   { label: 'Pick', cell: (c, id) => pickCell('cemeteries', id) },
 ];
+
+/** Past Fridays that have a cemetery and still say Proposed (or nothing). The backend works the same list out again from the sheet. */
+function pastWeeksPending() {
+  const d = data.cemeteries;
+  return d ? d.schedule.filter((r) => r.name && r.date < TODAY && /^(proposed)?$/i.test(String(r.status || '').trim())) : [];
+}
+
+function pastWeeksBox() {
+  const pending = pastWeeksPending();
+  if (!pending.length) return '';
+  const when = pending.map((r) => formatShort(r.date)).join(', ');
+  const n = `${pending.length} past ${pending.length === 1 ? 'Friday still says' : 'Fridays still say'} Proposed (${esc(when)})`;
+  return `<div class="box"><p>${n}.${backend.unlocked ? '' : ' Sign in with WikiTree to mark them Posted.'}</p>${backend.unlocked
+    ? '<div class="sp-chips"><button type="button" class="btn btn-primary btn-sm" data-closeout="1">Mark them Posted</button></div>' : ''}</div>`;
+}
 
 function cemeteriesBanner() {
   const d = data.cemeteries;
@@ -450,7 +475,7 @@ function cemeteriesBanner() {
     <p class="sp-muted">A cemetery qualifies with at least ${CEMETERY_RULES.minProfiles} profiles and no spot on the schedule within ${CEMETERY_RULES.noRepeatMonths} months of this date, before or after. If the theme or sponsor below suggests a cemetery or type, use it even if it breaks the rotation, and note it on the sheet.</p></div>`;
   const next = d.schedule.filter((r) => r.date > target).slice(0, 4)
     .map((r) => `${esc(formatShort(r.date))}: ${esc(r.region)}${r.name ? `, ${esc(r.name.split(',')[0])}` : ''}`).join(' &middot; ');
-  return `${themeBox(data.themes && data.themes.rows, target, null)}${regionBox}${next ? `<p class="sp-muted">Next Fridays: ${next}.</p>` : ''}`;
+  return `${pastWeeksBox()}${themeBox(data.themes && data.themes.rows, target, null)}${regionBox}${next ? `<p class="sp-muted">Next Fridays: ${next}.</p>` : ''}`;
 }
 
 function cemeteriesControls() {
@@ -512,7 +537,7 @@ const CUSTOM_FIELDS = {
   ons: [['name', 'Surname', true]],
   ops: [['name', 'Place', true], ['link', 'Space page link', false], ['image', 'Image', false]],
   projects: [['name', 'Project name', true], ['link', 'Project page link', false], ['image', 'Image', false]],
-  cemeteries: [['name', 'Cemetery category name', true], ['profiles', 'Profiles', false], ['link', 'Category link', false]],
+  cemeteries: [['name', 'Cemetery category name', true], ['profiles', 'Profiles', false], ['link', 'Category link', false], ['region', 'Region', false]],
 };
 
 /** An item shaped like the rows of that tab, so placeholderBlock() builds the same lines for a typed-in pick. */
@@ -525,9 +550,16 @@ function customItem(kind, v) {
   return { name, profiles: v.profiles ? Number(String(v.profiles).replace(/[^\d]/g, '')) || null : null, url: typed || `https://www.wikitree.com/wiki/Category:${underscored(name)}` };
 }
 
+/** The regions a cemetery can be in: those of the candidate list and of the rotation. */
+const cemeteryRegions = () => [...new Set([...(data.cemeteries ? data.cemeteries.candidates.map((c) => c.region) : []), ...ROTATION].filter(Boolean))].sort();
+
 function customForm(kind) {
-  const fields = CUSTOM_FIELDS[kind].map(([key, label, required]) =>
-    `<div><label for="Custom-${kind}-${key}">${esc(label)}${required ? '' : ' <span class="sp-muted">(optional)</span>'}</label><input class="form-control" id="Custom-${kind}-${key}" type="text" autocomplete="off"></div>`).join('');
+  const fields = CUSTOM_FIELDS[kind].map(([key, label, required]) => {
+    const control = key === 'region'
+      ? `<select class="form-select" id="Custom-${kind}-${key}"><option value="">Keep the week's region</option>${cemeteryRegions().map((r) => `<option>${esc(r)}</option>`).join('')}</select>`
+      : `<input class="form-control" id="Custom-${kind}-${key}" type="text" autocomplete="off">`;
+    return `<div><label for="Custom-${kind}-${key}">${esc(label)}${required ? '' : ' <span class="sp-muted">(optional)</span>'}</label>${control}</div>`;
+  }).join('');
   return `<details class="sp-custom"><summary>Pick one that is not in the list</summary>
     <div class="sp-controls">${fields}<div class="sp-customgo"><button type="button" class="btn btn-secondary btn-sm" data-custom="${kind}">Choose this one</button></div></div>
     <p class="sp-muted">Use this for a study prepared after the last refresh, or a different pick. The link is built from the name if you leave it empty, so check that it opens.</p></details>`;
@@ -540,6 +572,23 @@ function g2gButton(kind, c, small = true) {
   return href ? `<a class="btn btn-secondary${small ? ' btn-sm' : ''}" href="${esc(href)}" target="_blank" rel="noopener" title="Opens the G2G post page with this pick filled in">Make the G2G post</a>` : '';
 }
 
+/** The region of a cemetery pick: the candidate list's, or the one chosen on the typed-in form; '' when it is not known. */
+function cemeteryPickRegion(c) {
+  if (c.custom) return regionName((c.fields && c.fields.region) || '');
+  const cand = data.cemeteries ? data.cemeteries.candidates.find((x) => nameKey(x.name) === nameKey(c.title)) : null;
+  return cand ? cand.region : '';
+}
+
+/** Says so when a cemetery pick is in another region than the week's rotation, since the sheet's Region cell then changes. */
+function regionHint(kind, c) {
+  if (kind !== 'cemeteries') return '';
+  const week = cemeteryRegion();
+  const own = cemeteryPickRegion(c);
+  if (!own || !week || nameKey(own) === nameKey(week)) return '';
+  const next = backend.unlocked ? 'The write button changes the Region for this week to match.' : 'Sign in with WikiTree and the write button changes the Region for this week to match.';
+  return `<p class="sp-muted">This cemetery is in ${esc(own)}, and the rotation says ${esc(week)} for this week. ${next}</p>`;
+}
+
 /** The pick for the tab's date, with its values, shown above the rest of the tab so it cannot be missed. */
 function chosenBox(kind) {
   const c = chosenFor(kind);
@@ -549,7 +598,7 @@ function chosenBox(kind) {
     <button type="button" class="btn btn-secondary btn-sm" data-wikichosen="${kind}" title="Copy a table row for Space:Social_Media_Posts">Copy wiki row</button>
     <button type="button" class="btn btn-outline-secondary btn-sm" data-clear="${kind}">Clear the pick</button>
     ${g2gButton(kind, c)}
-    ${writeButton(kind, c)}</div>${writeNote(c)}</div>`;
+    ${writeButton(kind, c)}</div>${writeNote(c)}${regionHint(kind, c)}</div>`;
 }
 
 /** Anything the last wiki row copy found worth checking, kept until the next copy so it is not lost with the toast. */
@@ -559,7 +608,7 @@ const wikiNoteBox = (kind) => (state.wikiNote[kind] && state.wikiNote[kind].leng
 const bannerHtml = (kind) => `${wikiNoteBox(kind)}${chosenBox(kind)}${VIEWS[kind].banner()}${customForm(kind)}`;
 
 function missingBox(kind) {
-  if (backend.url && !backend.unlocked) return `<div class="status">Unlock with the code (above) to load the ${esc(VIEWS[kind].title)} data from the sheets and Trello.</div>`;
+  if (backend.url && !backend.unlocked) return `<div class="status">Sign in with WikiTree (above) to load the ${esc(VIEWS[kind].title)} data from the sheets and Trello.</div>`;
   return `<div class="status red">There is no ${esc(VIEWS[kind].title)} data yet. Refresh the data (see the README), then reload this page.</div>`;
 }
 
@@ -598,6 +647,8 @@ function selectTab(kind) {
     tab.tabIndex = on ? 0 : -1;
     $(`#Panel-${k}`).hidden = !on;
   }
+  const g2g = $('#G2gTop');
+  if (g2g) g2g.href = `g2g.html?tab=${kind}`; // the G2G post page opens on the showcase being looked at
 }
 
 // -------------------------------------------------------------------------------------------------------------- copying
@@ -659,6 +710,22 @@ function itemForChoice(kind, c) {
   return lookup(kind, c.id);
 }
 
+// The number of each showcase's own G2G post, saved in its tab of the schedule sheet by the G2G page's save box. It is read when a
+// wiki row is copied (and once ahead of time, so the copy does not wait on the sheet). Cached for a short while per showcase date.
+const G2G_FRESH_MS = 30000;
+const g2gSeen = {};
+
+/** The G2G post number for a showcase date: the number, '' when the sheet has none yet, or null when the sheet could not be read. */
+async function g2gIdFor(kind, iso) {
+  const key = `${kind}|${iso}`;
+  const seen = g2gSeen[key];
+  if (seen && Date.now() - seen.at < G2G_FRESH_MS) return seen.id;
+  const r = await fetchSheetRow(kind, iso);
+  const id = r.ok ? (r.found ? r.g2g : '') : null;
+  g2gSeen[key] = { id, at: Date.now() };
+  return id;
+}
+
 /** Copies the wiki table row for one pick and keeps any warnings on the tab so they can be read after the toast is gone. */
 async function copyWikiRow(kind, item) {
   if (!item) {
@@ -666,7 +733,7 @@ async function copyWikiRow(kind, item) {
     return;
   }
   const iso = state.target[kind];
-  const row = wikiRow(kind, item, iso);
+  const row = wikiRow(kind, item, iso, await g2gIdFor(kind, iso));
   state.wikiNote[kind] = row.warnings;
   $(`#Banner-${kind}`).innerHTML = bannerHtml(kind);
   const ok = await copyText(row.text);
@@ -754,7 +821,7 @@ function renderPicks() {
     : '';
   $('#Picks').innerHTML = `<div class="box sp-picks"><h3>Chosen for ${esc(formatRange(state.monday, addDays(state.monday, 4)))} (${have} of ${rows.length})</h3>
     <ul class="sp-pickslist">${items}</ul>${buttons ? `<div class="sp-chips">${buttons}</div>` : ''}
-    <p class="sp-muted">Choices are saved in this browser. They reach the sheets and Trello only when you press the write button on a pick, after unlocking.</p></div>`;
+    <p class="sp-muted">Choices are saved in this browser. They reach the sheets and Trello only when you press the write button on a pick, after signing in.</p></div>`;
 }
 
 async function copyPicks(what) {
@@ -773,9 +840,10 @@ async function copyPicks(what) {
 async function copyWeekRows(rows) {
   const entries = [];
   const missing = [];
-  for (const r of rows) {
+  const ids = await Promise.all(rows.map((r) => g2gIdFor(r.kind, r.iso)));
+  for (const [i, r] of rows.entries()) {
     const item = itemForChoice(r.kind, r.choice);
-    if (item) entries.push({ kind: r.kind, iso: r.iso, item });
+    if (item) entries.push({ kind: r.kind, iso: r.iso, item, g2g: ids[i] });
     else missing.push(r.choice.title);
   }
   const out = wikiRows(entries);
@@ -794,10 +862,25 @@ async function copyWeekRows(rows) {
 }
 
 // ------------------------------------------------------------------------------------------------------------ backend
-// The Apps Script backend (apps-script/) reads the sheets and Trello live and writes picks back. The code is typed in
-// once per tab, kept in memory only, and sent only to the backend. Without a backend address the page shows data/data.js.
+// The Apps Script backend (apps-script/) reads the sheets and Trello live and writes picks back. You sign in with WikiTree (the way the
+// Challenge Kit does): WikiTree sends the browser back with a one-time code, the backend asks WikiTree whose it is and checks the WikiTree ID
+// against its list (js/team.js), and gives this page a token that is kept in this browser for up to six hours. Without a backend address the page
+// shows data/data.js.
 
-const backend = { url: backendAddress(BACKEND_URL, location.search), code: '', unlocked: false, busy: '', message: '', cached: false };
+const backend = { url: backendAddress(BACKEND_URL, location.search), unlocked: false, busy: '', message: '', cached: false };
+const session = createSession(browserStorage(), (payload) => callBackend(backend.url, payload));
+
+/** Sends a request as the signed-in person. If the sign-in has run out, the page goes back to showing the file data and says so. */
+async function ask(payload) {
+  const res = await session.ask(payload);
+  if (res.signedOut && backend.unlocked) {
+    backend.unlocked = false;
+    backend.message = 'Your sign-in ran out. Sign in with WikiTree again.';
+    data = staticData;
+    renderAll();
+  }
+  return res;
+}
 let staticData = {};
 
 const WRITE_LABEL = {
@@ -805,6 +888,7 @@ const WRITE_LABEL = {
   ops: 'Set the Trello due date',
   projects: 'Set the Post Week',
   cemeteries: 'Write to Cemetery Showcase',
+  closeout: 'Mark past Fridays as Posted',
 };
 
 function ageText(iso) {
@@ -825,17 +909,15 @@ function renderBackend() {
   const busy = backend.busy;
   const note = backend.message ? `<p class="sp-error" role="alert">${esc(backend.message)}</p>` : '';
   if (!backend.unlocked) {
-    el.innerHTML = `<form class="box sp-unlock" id="UnlockForm">
-      <label for="HostCode">Code</label>
-      <div class="sp-controls"><input class="form-control" id="HostCode" name="hostcode" type="password" autocomplete="current-password" ${busy ? 'disabled' : ''}>
-      <button type="submit" class="btn btn-primary btn-sm" ${busy ? 'disabled' : ''}>${busy === 'unlock' ? 'Unlocking...' : 'Unlock'}</button></div>
-      <p class="sp-muted">${busy === 'unlock' ? 'Reading the sheets and Trello. This takes about ten seconds.' : 'Unlocking loads this week from the sheets and Trello, and lets you write picks back. The code stays in this tab and is sent only to the backend.'}</p>${note}</form>`;
+    el.innerHTML = `<div class="box sp-unlock"><div class="sp-controls">
+      <button type="button" class="btn btn-primary btn-sm" data-signin ${busy ? 'disabled' : ''}>${busy === 'unlock' ? 'Signing in...' : 'Sign in with WikiTree'}</button></div>
+      <p class="sp-muted">${busy === 'unlock' ? 'Reading the sheets and Trello. This takes about ten seconds.' : 'Signing in loads this week from the sheets and Trello, and lets you write picks back. It opens for the WikiTree Team and the helpers on the list. WikiTree checks who you are; this page never sees your password.'}</p>${note}</div>`;
     return;
   }
   const stamp = data.generatedAt ? `Live data, read ${esc(ageText(data.generatedAt))}${backend.cached ? ' (kept for up to six hours; Refresh now reads it again)' : ''}.` : 'Live data.';
-  el.innerHTML = `<div class="box green sp-unlock"><div class="sp-controls"><span>${stamp}</span>
+  el.innerHTML = `<div class="box green sp-unlock"><div class="sp-controls"><span>Signed in as ${esc(session.id)}. ${stamp}</span>
     <button type="button" class="btn btn-secondary btn-sm" data-refresh ${busy ? 'disabled' : ''}>${busy === 'refresh' ? 'Reading...' : 'Refresh now'}</button>
-    <button type="button" class="btn btn-outline-secondary btn-sm" data-lock ${busy ? 'disabled' : ''}>Lock</button></div>
+    <button type="button" class="btn btn-outline-secondary btn-sm" data-lock ${busy ? 'disabled' : ''}>Sign out</button></div>
     ${busy === 'refresh' ? '<p class="sp-muted">Reading the sheets and Trello. This takes about ten seconds.</p>' : ''}${note}</div>`;
 }
 
@@ -847,31 +929,42 @@ function applyLive(fresh, cached) {
   renderAll();
 }
 
-async function unlock(code) {
-  if (!code) {
-    backend.message = 'Type the code first.';
-    return renderBackend();
-  }
+/** Loads the live data with the sign-in this browser holds (after a sign-in, or when the page opens with one kept from before). */
+async function loadLive() {
   backend.busy = 'unlock';
   backend.message = '';
   renderBackend();
-  const res = await callBackend(backend.url, { action: 'data', code });
+  const res = await ask({ action: 'data' });
   backend.busy = '';
   if (!res.ok) {
     backend.message = res.error || 'The backend did not accept that.';
     return renderBackend();
   }
-  backend.code = code;
   backend.unlocked = true;
   applyLive(res.data, res.cached);
   return undefined;
+}
+
+/** If WikiTree just sent the browser back with its one-time code, finish the sign-in; then load the data for anyone signed in. */
+async function resumeSignIn() {
+  if (!backend.url) return;
+  backend.busy = 'unlock';
+  renderBackend();
+  const login = await session.begin();
+  backend.busy = '';
+  if (login && !login.ok) {
+    backend.message = login.error || 'The WikiTree sign-in did not work.';
+    return renderBackend();
+  }
+  if (session.signedIn) return loadLive();
+  return renderBackend();
 }
 
 async function refreshNow() {
   backend.busy = 'refresh';
   backend.message = '';
   renderBackend();
-  const res = await callBackend(backend.url, { action: 'refresh', code: backend.code });
+  const res = await ask({ action: 'refresh' });
   backend.busy = '';
   if (!res.ok) {
     backend.message = `${res.error || 'The refresh did not work.'} The page still shows the earlier data.`;
@@ -883,7 +976,7 @@ async function refreshNow() {
 }
 
 function lock() {
-  backend.code = '';
+  session.signOut();
   backend.unlocked = false;
   backend.message = '';
   data = staticData;
@@ -896,16 +989,19 @@ const writeButton = (kind, choice) => (backend.unlocked
 
 function writeNote(choice) {
   if (choice.written) return `<p class="sp-muted">Written ${esc(shortWhen(choice.written.at))}: ${esc(choice.written.summary)}</p>`;
-  if (backend.url && !backend.unlocked) return '<p class="sp-muted">Unlock with the code to write this pick to the sheet or Trello.</p>';
+  if (backend.url && !backend.unlocked) return '<p class="sp-muted">Sign in with WikiTree to write this pick to the sheet or Trello.</p>';
   return '';
 }
 
 /** The item the backend needs to find the pick, from what was chosen. */
 function writeBody(kind, choice, extra = {}) {
-  const body = { action: 'pick', code: backend.code, kind, date: state.target[kind], name: choice.title, ...extra };
+  const body = { action: 'pick', kind, date: state.target[kind], name: choice.title, ...extra };
   const item = choice.custom ? null : lookup(kind, choice.id);
   if (kind === 'ops' && item && item.id) body.cardId = item.id;
-  if (kind === 'cemeteries') body.profiles = item ? item.profiles : (choice.fields && choice.fields.profiles) || null;
+  if (kind === 'cemeteries') {
+    body.profiles = item ? item.profiles : (choice.fields && choice.fields.profiles) || null;
+    body.region = cemeteryPickRegion(choice);
+  }
   return body;
 }
 
@@ -932,7 +1028,7 @@ async function writePick(kind, replaceOther = false) {
   if (!choice || !backend.unlocked) return;
   const body = writeBody(kind, choice, replaceOther ? { replaceOther: true } : {});
   showConfirm(`<h3 id="ConfirmTitle">${esc(WRITE_LABEL[kind])}</h3><p>Checking the sheet and Trello...</p>`);
-  const plan = await callBackend(backend.url, { ...body, confirm: false });
+  const plan = await ask({ ...body, confirm: false });
   const title = `<h3 id="ConfirmTitle">${esc(WRITE_LABEL[kind])}: ${esc(choice.title)}</h3>`;
   if (!plan.ok) {
     showConfirm(`${title}<p class="sp-error" role="alert">${esc(plan.error || 'The backend would not plan that.')}</p><div class="sp-chips"><button type="button" class="btn btn-secondary btn-sm" data-confirm-cancel>Close</button></div>`);
@@ -949,6 +1045,23 @@ async function writePick(kind, replaceOther = false) {
   showConfirm(`${title}<p>This will write exactly:</p>${changeList(plan.changes || [])}${conflicts}${notes}<div class="sp-chips">${buttons.join('')}</div>`);
 }
 
+/** Marks the past Fridays Posted: asks the backend what it would change, shows it, and writes only after the confirmation. */
+async function writeCloseout() {
+  if (!backend.unlocked) return;
+  const body = { action: 'pick', kind: 'closeout' };
+  showConfirm(`<h3 id="ConfirmTitle">${esc(WRITE_LABEL.closeout)}</h3><p>Checking the sheet...</p>`);
+  const plan = await ask({ ...body, confirm: false });
+  const title = `<h3 id="ConfirmTitle">${esc(WRITE_LABEL.closeout)}</h3>`;
+  if (!plan.ok) {
+    showConfirm(`${title}<p class="sp-error" role="alert">${esc(plan.error || 'The backend would not plan that.')}</p><div class="sp-chips"><button type="button" class="btn btn-secondary btn-sm" data-confirm-cancel>Close</button></div>`);
+    return;
+  }
+  const notes = (plan.notes || []).map((n) => `<p class="sp-muted">${esc(n)}</p>`).join('');
+  const buttons = (plan.changes || []).length ? '<button type="button" class="btn btn-primary btn-sm" data-confirm-write="closeout">Write it</button>' : '';
+  confirmState = { kind: 'closeout', body, planKey: plan.planKey };
+  showConfirm(`${title}<p>This will write exactly:</p>${changeList(plan.changes || [])}${notes}<div class="sp-chips">${buttons}<button type="button" class="btn btn-secondary btn-sm" data-confirm-cancel>${buttons ? 'Cancel' : 'Close'}</button></div>`);
+}
+
 let confirmState = null;
 
 /** Step two: the same request again, now confirmed, with the fingerprint of what was shown. */
@@ -956,7 +1069,7 @@ async function confirmWrite(kind) {
   if (!confirmState || confirmState.kind !== kind) return;
   const { body, planKey } = confirmState;
   showConfirm(`<h3 id="ConfirmTitle">${esc(WRITE_LABEL[kind])}</h3><p>Writing...</p>`);
-  const res = await callBackend(backend.url, { ...body, confirm: true, expect: planKey });
+  const res = await ask({ ...body, confirm: true, expect: planKey });
   confirmState = null;
   if (!res.ok) {
     showConfirm(`<h3 id="ConfirmTitle">${esc(WRITE_LABEL[kind])}</h3><p class="sp-error" role="alert">${esc(res.error || 'The write did not work.')}</p><p>${esc('Nothing was marked as written.')}</p><div class="sp-chips"><button type="button" class="btn btn-secondary btn-sm" data-confirm-cancel>Close</button></div>`);
@@ -969,7 +1082,7 @@ async function confirmWrite(kind) {
     saveChosen();
   }
   if (res.data) applyLive(res.data, false);
-  else renderBannerAndTable(kind);
+  else renderBannerAndTable(kind === 'closeout' ? 'cemeteries' : kind);
   renderPicks();
   closeConfirm();
   toast(`Written: ${summary}`);
@@ -1077,12 +1190,14 @@ function onClick(event) {
   if (copyChoice) return copyChosen(copyChoice.dataset.copychosen);
   const write = event.target.closest('[data-write]');
   if (write) return writePick(write.dataset.write);
+  if (event.target.closest('[data-closeout]')) return writeCloseout();
   const confirmGo = event.target.closest('[data-confirm-write]');
   if (confirmGo) return confirmWrite(confirmGo.dataset.confirmWrite);
   const replace = event.target.closest('[data-confirm-replace]');
   if (replace) return writePick(replace.dataset.confirmReplace, true);
   if (event.target.closest('[data-confirm-cancel]')) return closeConfirm();
   if (event.target.closest('[data-refresh]')) return refreshNow();
+  if (event.target.closest('[data-signin]')) return signIn();
   if (event.target.closest('[data-lock]')) return lock();
   const picks = event.target.closest('[data-picks]');
   if (picks) return copyPicks(picks.dataset.picks);
@@ -1125,17 +1240,14 @@ async function start() {
   }
   renderAll();
   renderFooter();
-  document.addEventListener('submit', (event) => {
-    if (event.target.id !== 'UnlockForm') return;
-    event.preventDefault();
-    unlock($('#HostCode').value.trim());
-  });
   document.addEventListener('input', onControl);
   document.addEventListener('change', onControl);
   document.addEventListener('click', onClick);
   document.addEventListener('keydown', onTabKeys);
   const wanted = params.get('tab');
   if (TABS.includes(wanted)) selectTab(wanted);
+  TABS.forEach((k) => g2gIdFor(k, state.target[k])); // read the G2G post numbers ahead of the first Copy wiki row
+  resumeSignIn(); // finish a WikiTree sign-in the browser just came back from, or use the one kept from before
 }
 
 start();

@@ -3,9 +3,13 @@
 // The data here is made up. Nothing in it is read from Azure's sheets or board.
 
 import vm from 'node:vm';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-export const SECRETS = { HOST_CODE: 'open-sesame-7', TRELLO_KEY: 'key-abc123', TRELLO_TOKEN: 'token-xyz789' };
+export const SECRETS = { TRELLO_KEY: 'key-abc123', TRELLO_TOKEN: 'token-xyz789' };
+// A sign-in token the sandbox already holds, for Robinson-27225, so most tests need not log in first. The stand-in WikiTree (below) turns the
+// one-time code "ok-<WikiTree ID>" into that WikiTree ID; any other code is refused, as WikiTree refuses a code it did not make.
+export const TOKEN = 'test-token-0123456789abcdef0123456789';
 
 function offsetOf(zone, ms) {
   const part = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' }).formatToParts(new Date(ms)).find((p) => p.type === 'timeZoneName').value;
@@ -24,6 +28,7 @@ export const fixtureTabs = () => ({
     Upcoming: [['Thursday (PSH)', 'PSH pick'], ['12/3/2026', 'Bloggers'], ['12/10/2026', 'Portugal'], ['12/17/2026', '(open)']],
     'ONS Profiles': [['Surname', 'Profiles on WikiTree', 'Last posted', 'Next scheduled', 'Genealogy page'], ['Dew', '100', '', '12/8/2026', ''], ['Reilly', '200', '', '12/15/2026', ''], ['Van Orden', '50', '', '', '']],
     'ONS Showcase': [['ONS', 'Date of Post', '', 'Link'], ['Dew', '2026-12-08'], ['Reilly', '2026-12-15']],
+    'OPS Showcase': [['Study', 'Date of Post', 'Study Space page', 'Notes'], ['Porto, Norte', '20261209', 'Porto, Norte One Place Study', ''], ['', '20261216', '', '']],
     'Cemetery Showcase': [
       ['Post date (Fri)', 'Region (rotation)', 'Cemetery category name', 'Category link', 'Profiles', 'Theme match?', 'Status', 'Notes'],
       ['Fri 12/11/2026', 'North America, Cemeteries', 'Mount Pleasant Cemetery, Toronto, Ontario', 'https://x', 3167, '', 'Proposed', ''],
@@ -58,10 +63,11 @@ export const PLUS_PLACES = {
   ],
 };
 
-export function sandbox({ props = SECRETS, tabs = fixtureTabs(), trelloStatus = 200, plusStatus = 200, plusJson = PLUS_PLACES } = {}) {
-  const calls = { trello: [], fetch: 0, plus: [] };
+export function sandbox({ props = SECRETS, tabs = fixtureTabs(), trelloStatus = 200, plusStatus = 200, plusJson = PLUS_PLACES, signedIn = true } = {}) {
+  const calls = { trello: [], fetch: 0, plus: [], wikitree: [] };
   const logs = [];
   const cacheStore = new Map();
+  if (signedIn) cacheStore.set(`in:${TOKEN}`, 'Robinson-27225');
   const cacheLimit = (value) => {
     if (String(value).length > 100000) throw new Error('Argument too large: value');
   };
@@ -117,6 +123,7 @@ export function sandbox({ props = SECRETS, tabs = fixtureTabs(), trelloStatus = 
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (text) => ({ text, setMimeType() { return this; } }) },
     Utilities: {
+      getUuid: () => randomUUID(),
       formatDate: (date, zone, pattern) => {
         if (pattern === 'Z') return offsetOf(zone, date.getTime());
         const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date).map((x) => [x.type, x.value]));
@@ -125,6 +132,12 @@ export function sandbox({ props = SECRETS, tabs = fixtureTabs(), trelloStatus = 
     },
     UrlFetchApp: {
       fetch: (url, opts) => {
+        if (new URL(url).host === 'api.wikitree.com') {
+          calls.wikitree.push(opts.payload);
+          const m = /^ok-(.+)$/.exec(String(opts.payload.authcode));
+          const answer = m ? { clientLogin: { result: 'Success', username: m[1], userid: '1' } } : { clientLogin: { result: 'Fail' } };
+          return { getResponseCode: () => 200, getContentText: () => JSON.stringify(answer) };
+        }
         if (new URL(url).host === 'plus.wikitree.com') {
           calls.plus.push(url);
           return { getResponseCode: () => plusStatus, getContentText: () => (plusStatus === 200 ? JSON.stringify(plusJson) : 'busy') };

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { countryOf, lookupFacts, parseCsv, plusQuery, summarizeProfiles } from '../js/wtplus.js';
+import { countryOf, lookupFacts, plusQuery, summarizeProfiles } from '../js/wtplus.js';
+import { parseCsv } from '../js/csv.js';
 import { g2gPost, listPhrase } from '../js/g2g.js';
 
 const CSV = [

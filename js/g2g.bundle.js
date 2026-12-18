@@ -7,8 +7,8 @@
 // Placeholder names come from the templates in the Social Scheduler (src/templates.ts) and, for the Cemetery
 // Showcase, from the "Fill from sheet" plan (CEMETERY, N, CATEGORY URL). If a template is renamed there, rename it here.
 
-const VERSION = '0.8.3';
-const RELEASED = '2026-12-16';
+const VERSION = '0.8.5';
+const RELEASED = '2026-12-18';
 
 // The web address of the deployed Apps Script backend (ends in /exec). Leave it empty to switch live refresh and saving picks off: the page then
 // shows the data in data/data.js. It is an address, not a secret.
@@ -910,32 +910,8 @@ function applyPicks(saved, chosen, dates) {
   return { values, picks };
 }
 
-// ---- js/wtplus.js
-// Looks up facts for a One Name Study or a One Place Study on WikiTree+ (https://plus.wikitree.com, by Ales Trtnik): how many public
-// profiles, the earliest birth year, and the common birthplaces; and for a cemetery category, the most common surnames of the people
-// in it, and where it is (for its location tag). It reads only public profiles from the weekly WikiTree data dump, aggregates them,
-// and keeps nothing: no first name, date, or profile is shown or stored, only the summary facts (for a cemetery: surnames and how
-// many profiles each has).
-// The leader sees the numbers in editable boxes before they go into the post. One search per request, one after another.
-
-
-const PLUS = 'https://plus.wikitree.com/function/WTWebProfileSearch/ShowcasePicker';
-const MAX_ROWS = 30000; // about 6 MB of CSV; a bigger group is counted but not summarized. WikiTree+ sends 5,000 unless both sizes are given.
-const CSV_SIZE = `exportname=web-csv&MaxProfiles=${MAX_ROWS}&PageSize=${MAX_ROWS}`;
-
-// States and provinces that get their own tag (the birth location reads "..., Massachusetts, United States").
-const REGIONS = {
-  'United States': 'Alabama,Alaska,Arizona,Arkansas,California,Colorado,Connecticut,Delaware,District of Columbia,Florida,Georgia,Hawaii,Idaho,Illinois,Indiana,Iowa,Kansas,Kentucky,Louisiana,Maine,Maryland,Massachusetts,Michigan,Minnesota,Mississippi,Missouri,Montana,Nebraska,Nevada,New Hampshire,New Jersey,New Mexico,New York,North Carolina,North Dakota,Ohio,Oklahoma,Oregon,Pennsylvania,Rhode Island,South Carolina,South Dakota,Tennessee,Texas,Utah,Vermont,Virginia,Washington,West Virginia,Wisconsin,Wyoming',
-  Canada: 'Alberta,British Columbia,Manitoba,New Brunswick,Newfoundland,Newfoundland and Labrador,Northwest Territories,Nova Scotia,Nunavut,Ontario,Prince Edward Island,Quebec,Québec,Saskatchewan,Yukon',
-  Australia: 'Australian Capital Territory,New South Wales,Northern Territory,Queensland,South Australia,Tasmania,Victoria,Western Australia',
-};
-
-/** The WikiTree+ query for a showcase: a surname at birth, or a place (any birth, death, or marriage location). */
-function plusQuery(kind, name) {
-  const words = String(name || '').replace(/["]/g, '').replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!words) return '';
-  return kind === 'ons' ? `LastNameAtBirth="${words}"` : `Location="${words}"`;
-}
+// ---- js/csv.js
+// Reads CSV text. No imports: the picker page, the G2G page, and WikiTree+ lookups all use it.
 
 /** CSV text: ";" between values by default (WikiTree+), or any separator; quoted values may hold line breaks. Returns rows of text. */
 function parseCsv(text, sep = ';') {
@@ -962,6 +938,33 @@ function parseCsv(text, sep = ';') {
   }
   if (cur || row.length) { row.push(cur); rows.push(row); }
   return rows;
+}
+
+// ---- js/wtplus.js
+// Looks up facts for a One Name Study or a One Place Study on WikiTree+ (https://plus.wikitree.com, by Ales Trtnik): how many public
+// profiles, the earliest birth year, and the common birthplaces; and for a cemetery category, the most common surnames of the people
+// in it, and where it is (for its location tag). It reads only public profiles from the weekly WikiTree data dump, aggregates them,
+// and keeps nothing: no first name, date, or profile is shown or stored, only the summary facts (for a cemetery: surnames and how
+// many profiles each has).
+// The leader sees the numbers in editable boxes before they go into the post. One search per request, one after another.
+
+
+const PLUS = 'https://plus.wikitree.com/function/WTWebProfileSearch/ShowcasePicker';
+const MAX_ROWS = 30000; // about 6 MB of CSV; a bigger group is counted but not summarized. WikiTree+ sends 5,000 unless both sizes are given.
+const CSV_SIZE = `exportname=web-csv&MaxProfiles=${MAX_ROWS}&PageSize=${MAX_ROWS}`;
+
+// States and provinces that get their own tag (the birth location reads "..., Massachusetts, United States").
+const REGIONS = {
+  'United States': 'Alabama,Alaska,Arizona,Arkansas,California,Colorado,Connecticut,Delaware,District of Columbia,Florida,Georgia,Hawaii,Idaho,Illinois,Indiana,Iowa,Kansas,Kentucky,Louisiana,Maine,Maryland,Massachusetts,Michigan,Minnesota,Mississippi,Missouri,Montana,Nebraska,Nevada,New Hampshire,New Jersey,New Mexico,New York,North Carolina,North Dakota,Ohio,Oklahoma,Oregon,Pennsylvania,Rhode Island,South Carolina,South Dakota,Tennessee,Texas,Utah,Vermont,Virginia,Washington,West Virginia,Wisconsin,Wyoming',
+  Canada: 'Alberta,British Columbia,Manitoba,New Brunswick,Newfoundland,Newfoundland and Labrador,Northwest Territories,Nova Scotia,Nunavut,Ontario,Prince Edward Island,Quebec,Québec,Saskatchewan,Yukon',
+  Australia: 'Australian Capital Territory,New South Wales,Northern Territory,Queensland,South Australia,Tasmania,Victoria,Western Australia',
+};
+
+/** The WikiTree+ query for a showcase: a surname at birth, or a place (any birth, death, or marriage location). */
+function plusQuery(kind, name) {
+  const words = String(name || '').replace(/["]/g, '').replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!words) return '';
+  return kind === 'ons' ? `LastNameAtBirth="${words}"` : `Location="${words}"`;
 }
 
 // Spellings that are one country, so they are counted together.
@@ -1428,6 +1431,28 @@ async function lookupStudyPlaces(categoryName, fetchFn = (...args) => fetch(...a
   }
 }
 
+// ---- js/g2gid.js
+// The G2G post number of a showcase: where it is kept in the schedule sheet and how a typed link or number is read. No imports, so the
+// G2G page, the picker page, and the Apps Script backend can all use it. (js/writeplan.js plans the save; js/sheetlinks.js reads it back.)
+
+const G2G_HEADER = 'G2G post';
+
+/** Per showcase: the tab, the header of its date column, and the header of the column that names the study. (js/sheetlinks.js reads the same tabs; a test keeps the two lists equal.) */
+const G2G_TABS = {
+  ons: { tab: 'ONS Showcase', dateHeader: 'Date of Post', nameHeader: 'ONS' },
+  ops: { tab: 'OPS Showcase', dateHeader: 'Date of Post', nameHeader: 'Study' },
+  projects: { tab: 'Project Showcase', dateHeader: 'Post Week', nameHeader: 'Project' },
+  cemeteries: { tab: 'Cemetery Showcase', dateHeader: 'Post date (Fri)', nameHeader: 'Cemetery category name' },
+};
+
+/** The number of a G2G post from its link (with or without the title after the number) or from the number alone; '' for anything else. */
+function g2gId(value) {
+  const text = String(value == null ? '' : value).trim();
+  const bare = /^\d{1,3}(,\d{3})+$/.test(text) ? text.replace(/,/g, '') : text; // a number a sheet showed with thousands commas
+  const m = bare.match(/^(?:(?:https?:\/\/)?(?:www\.)?wikitree\.com\/g2g\/)?(\d{3,})(?:[/?#]\S*)?$/i);
+  return m ? m[1] : '';
+}
+
 // ---- js/sheetlinks.js
 // Reads the day's row of the Social Media Post Schedule sheet for the G2G post page: the links to that day's social posts (which the
 // Social Scheduler writes there after the posts go out) and, when the form has no name yet, the name of the study, project, or cemetery.
@@ -1474,8 +1499,8 @@ const csvUrl = (tab) => `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz
 
 /** A G2G post typed as its link or as its number alone, as the standard address; '' for anything else. */
 function g2gLink(value) {
-  const m = String(value || '').trim().match(/^(?:(?:https?:\/\/)?(?:www\.)?wikitree\.com\/g2g\/)?(\d{3,})(?:[/?#]\S*)?$/i);
-  return m ? `https://www.wikitree.com/g2g/${m[1]}` : '';
+  const id = g2gId(value);
+  return id ? `https://www.wikitree.com/g2g/${id}` : '';
 }
 
 /**
@@ -1513,7 +1538,7 @@ async function fetchJoinLinks(fetchFn = (...args) => fetch(...args)) {
 
 /**
  * Finds the row for a date in a tab's CSV text.
- * Returns { ok, found, date, name, links, extra, updated, tab } (found is false when no row has that date), or { ok: false, error }.
+ * Returns { ok, found, date, name, g2g (the number of the showcase's own G2G post, or ''), links, extra, updated, tab } (found is false when no row has that date), or { ok: false, error }.
  */
 function findSheetRow(kind, csvText, iso) {
   const spec = SHEET_TABS[kind];
@@ -1532,6 +1557,7 @@ function findSheetRow(kind, csvText, iso) {
     if (isLink(value)) links[key] = value;
   }
   const updatedAt = header.indexOf('links updated');
+  const g2gAt = header.indexOf(G2G_HEADER.toLowerCase());
   const extra = {};
   for (const [head, key] of Object.entries(EXTRA_HEADERS[kind] || {})) {
     const at = header.indexOf(norm(head));
@@ -1545,6 +1571,7 @@ function findSheetRow(kind, csvText, iso) {
     tab: spec.tab,
     date: String(row[dateAt] || '').trim(),
     name: nameAt >= 0 ? String(row[nameAt] || '').trim() : '',
+    g2g: g2gAt >= 0 ? g2gId(row[g2gAt]) : '',
     links,
     updated: updatedAt >= 0 ? String(row[updatedAt] || '').trim() : '',
   };
@@ -1563,9 +1590,147 @@ async function fetchSheetRow(kind, iso, fetchFn = (...args) => fetch(...args)) {
   }
 }
 
+// ---- js/backend.js
+// The page's side of the Apps Script backend: one function to send a request, and the rule for which address to use.
+// The code is sent only to the address set in js/config.js. A ?backend= address in the page link is honored only for a
+// stand-in server on this computer, so a link someone else sends cannot make the page post the code somewhere else.
+
+const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i;
+
+/** The address to use: the configured one, or (for testing only) a ?backend= address on this computer. */
+function backendAddress(configured, search = '') {
+  const asked = new URLSearchParams(search).get('backend') || '';
+  if (asked && LOCAL.test(asked)) return asked;
+  return String(configured || '').trim();
+}
+
+/**
+ * POSTs one request as text/plain, which browsers send without a preflight (an Apps Script web app answers no preflight).
+ * Always resolves to an object: { ok: true, ... } or { ok: false, error }. A network failure or an unreadable reply becomes
+ * an error text Azure can act on.
+ */
+async function callBackend(url, payload, fetchFn = (...args) => fetch(...args)) {
+  let res;
+  try {
+    res = await fetchFn(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload), redirect: 'follow' });
+  } catch {
+    return { ok: false, network: true, error: 'The page could not reach the backend. Check the internet connection and the address in js/config.js.' };
+  }
+  try {
+    const json = await res.json();
+    return json && typeof json === 'object' ? json : { ok: false, error: 'The backend sent a reply that was not readable.' };
+  } catch {
+    return { ok: false, error: 'The backend sent a reply that was not readable. Check that the web app is deployed with access set to "Anyone".' };
+  }
+}
+
+// ---- js/login.js
+// Signing in with WikiTree, the way the Challenge Kit and the Marathon Kit do it. WikiTree's own login page sends the browser back with a
+// one-time code (?authcode=...). The page hands the code to the Apps Script backend, which asks WikiTree whose it is, checks the WikiTree ID
+// against its list (js/team.js), and answers with a token. The page keeps only that token (and the WikiTree ID, to show who is signed in), in
+// this browser, until it runs out (six hours) or the person signs out. The page never sees a password. No imports: both pages and the tests use it.
+
+const KEY = 'showcase-picker.login.v1'; // { token, id }; the picker and the G2G page are on one address, so one sign-in serves both
+const LOGIN_URL = 'https://api.wikitree.com/api.php';
+const LOGIN_APP_ID = 'ShowcasePicker';
+
+/** The browser's local storage, or a stand-in that forgets on reload when the browser will not give it (private mode, a blocked file page). */
+function browserStorage() {
+  try {
+    const s = window.localStorage;
+    s.getItem(KEY);
+    return s;
+  } catch {
+    const mem = {};
+    return { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); }, removeItem: (k) => { delete mem[k]; } };
+  }
+}
+
+/** This page's address without the sign-in code or the #: where WikiTree sends the browser back to, so the tab and the other settings stay. */
+function cleanAddress(href) {
+  const url = new URL(href);
+  url.searchParams.delete('authcode');
+  url.hash = '';
+  return url.toString();
+}
+
+function read(storage) {
+  try {
+    const v = JSON.parse(storage.getItem(KEY) || 'null');
+    return v && typeof v.token === 'string' && v.token ? { token: v.token, id: String(v.id || '') } : null;
+  } catch {
+    return null;
+  }
+}
+
+function write(storage, value) {
+  try {
+    if (value) storage.setItem(KEY, JSON.stringify(value));
+    else storage.removeItem(KEY);
+  } catch {
+    // Private mode: signed in for this visit only.
+  }
+}
+
+/**
+ * A sign-in for this browser. `send(payload)` posts one request to the backend and resolves to its reply (js/backend.js callBackend).
+ * begin() finishes a sign-in WikiTree just sent the browser back from; ask() sends a request with the token; signOut() forgets it.
+ */
+function createSession(storage, send) {
+  let current = read(storage);
+  return {
+    get id() { return current ? current.id : ''; },
+    get token() { return current ? current.token : ''; },
+    get signedIn() { return Boolean(current); },
+    /** Resolves to null when nobody is signing in, else the backend's answer to the login (ok, or an error to show). */
+    async begin(location = window.location, history = window.history) {
+      const authcode = new URLSearchParams(location.search).get('authcode');
+      if (!authcode) return null;
+      history.replaceState(null, '', cleanAddress(location.href)); // the code works once
+      current = null;
+      write(storage, null);
+      const reply = await send({ action: 'login', authcode });
+      if (reply && reply.ok && reply.token) {
+        current = { token: reply.token, id: String(reply.id || '') };
+        write(storage, current);
+      }
+      return reply;
+    },
+    /** `payload` has its action. A "please sign in again" answer forgets the token. */
+    async ask(payload) {
+      const reply = await send({ ...payload, token: current ? current.token : '' });
+      if (reply && reply.signedOut) {
+        current = null;
+        write(storage, null);
+      }
+      return reply;
+    },
+    signOut() {
+      current = null;
+      write(storage, null);
+    },
+  };
+}
+
+/** Goes to WikiTree to sign in, and comes back to this page with a one-time code. */
+function signIn(doc = document, href = window.location.href) {
+  const form = doc.createElement('form');
+  form.method = 'POST';
+  form.action = LOGIN_URL;
+  for (const [name, value] of [['appId', LOGIN_APP_ID], ['action', 'clientLogin'], ['returnURL', cleanAddress(href)]]) {
+    const input = doc.createElement('input');
+    input.type = 'hidden';
+    input.name = name;
+    input.value = value;
+    form.appendChild(input);
+  }
+  doc.body.appendChild(form);
+  form.submit();
+}
+
 // ---- js/g2gpage.js
 // The G2G post page: a short form for each showcase, the finished post shown as it will look, and a Copy button for each part
-// of the G2G "Ask a Question" form. It only makes text to copy. It never posts to G2G and never reads anything from WikiTree.
+// of the G2G "Ask a Question" form. It never posts to G2G. Its one write is the G2G post number, saved to the schedule sheet after a WikiTree sign-in.
 // The wording comes from js/g2gtemplates.js. Styled like the Challenge Kit (robinson27225/challenge-kit), whose copy-as-formatted-text it follows.
 
 
@@ -1589,7 +1754,6 @@ const EARLIEST_FIELD = (label) => ({ key: 'earliest', label, ph: '1612', help: '
 const FIELDS = {
   ons: [
     { key: 'name', label: 'Surname', required: true, ph: 'MacFarlane' },
-    { lookup: true },
     { key: 'profiles', label: 'Profiles on WikiTree (optional)', ph: '2287', help: 'The post says "almost" or "more than", rounded for you. Empty leaves the number out.' },
     EARLIEST_FIELD('Earliest birth year for this surname (optional)'),
     { key: 'countries', label: 'Common birthplaces (optional)', ph: 'Scotland, Canada, United States', help: 'Countries, separated by commas, most common first. The Look up button fills in the top three.' },
@@ -1600,7 +1764,6 @@ const FIELDS = {
   ],
   ops: [
     { key: 'name', label: 'Place, as on its Space page', required: true, ph: 'Tataraimaka, Taranaki' },
-    { lookup: true },
     { key: 'profiles', label: 'Profiles with a birth, death, or marriage there (optional)', ph: '1850', help: 'The post says "almost" or "more than", rounded for you. The Look up button fills this in.' },
     EARLIEST_FIELD('Earliest birth year in this place (optional)'),
     { key: 'started', label: 'Study started on WikiTree (optional)', ph: 'Mar 2021', help: 'The month the study\'s Space page was created. The Look up button fills this in (if the page was made from an older study page, the older date).' },
@@ -1619,7 +1782,6 @@ const FIELDS = {
   ],
   cemeteries: [
     { key: 'name', label: 'Cemetery category name', required: true, ph: 'Nightingale Cemetery, Godalming, Surrey' },
-    { lookup: true },
     { key: 'profiles', label: 'Profiles in the category (optional)', ph: '1500', help: 'The post says "almost" or "more than", rounded for you. The Look up button fills this in.' },
     { key: 'surnames', label: 'Top surnames (optional)', ph: 'Smith, Martinez, Moore, Davis, Trujillo', help: 'Up to five, separated by commas, most profiles first. The post says "Families buried here include …", and the first two become tags. The Look up button fills this in from the names people had at death.' },
     { key: 'spacePage', label: "The cemetery's own Space page (optional)", ph: 'Space:Fairmont_Cemetery_Raton_NM_USA', help: 'If the cemetery has one, the post links it. The Look up button fills this in when the category names a Space page.' },
@@ -1656,7 +1818,22 @@ function load() {
 }
 
 const start = load();
-const state = { tab: start.kind || start.firstPicked || 'ons', picks: start.picks, dates: start.dates, values: start.values, only: Boolean(start.kind) && params.get('only') === '1' };
+const tabParam = KINDS.includes(params.get('tab')) ? params.get('tab') : '';
+const state = { tab: start.kind || tabParam || start.firstPicked || 'ons', picks: start.picks, dates: start.dates, values: start.values, only: Boolean(start.kind) && params.get('only') === '1' };
+
+// Which of the four steps have been ticked as done, per showcase and post date (so next week starts fresh). Kept in this browser.
+const STEPS_STORE = 'showcase-picker.g2g.steps.v1';
+const STEP_NAMES = (kind) => ['Open Ask a Question in G2G', kind === 'projects' ? 'Fill in the facts' : 'Look up facts on WikiTree+', 'Copy the parts into G2G', 'Save the G2G post number'];
+let stepsDone = {};
+try { stepsDone = JSON.parse(localStorage.getItem(STEPS_STORE) || '{}') || {}; } catch { stepsDone = {}; }
+const stepKey = (kind) => `${kind}|${state.dates[kind]}`;
+const doneSteps = (kind) => new Set((stepsDone[stepKey(kind)] || []).filter((n) => n >= 1 && n <= STEP_NAMES(kind).length));
+function setStep(kind, n, on) {
+  const set = doneSteps(kind);
+  if (on) set.add(n); else set.delete(n);
+  stepsDone[stepKey(kind)] = [...set].sort();
+  try { localStorage.setItem(STEPS_STORE, JSON.stringify(stepsDone)); } catch { /* the ticks last until the page is closed */ }
+}
 
 function save() {
   try { localStorage.setItem(STORE, JSON.stringify(state.values)); } catch { /* the form still works until the page is closed */ }
@@ -1712,6 +1889,77 @@ function renderTabs() {
   $('#Tabs').innerHTML = KINDS.map((k) => `<li class="nav-item" role="presentation"><button class="nav-link${k === state.tab ? ' active' : ''}" type="button" role="tab"
     aria-selected="${k === state.tab}" data-tab="${k}">${escHtml(SHOWCASES[k].label)} (${escHtml(SHOWCASES[k].day)})${(state.values[k].name || '').trim() ? ' &#10003;' : ''}</button></li>`).join('');
   $('#Tabs').hidden = state.only;
+  const back = $('#BackLink');
+  if (back) back.href = `index.html?tab=${state.tab}`;
+}
+
+// The G2G post number of each showcase, saved to its tab of the schedule sheet through the Apps Script backend (js/backend.js). Saving needs a
+// WikiTree sign-in (js/login.js), the same one the Showcase Picker uses; the backend checks the WikiTree ID against its list (js/team.js).
+const backendUrl = backendAddress(BACKEND_URL, location.search);
+const session = createSession(browserStorage(), (payload) => callBackend(backendUrl, payload));
+const g2gSave = {}; // per showcase: { value (typed), saved (the number the sheet has), busy, message, error }
+let loginMessage = ''; // why a sign-in was refused, shown in step 4
+
+/** Step 4: sign in with WikiTree, paste the G2G post's link or number, and save it to the schedule sheet. */
+function g2gSaveHtml(kind) {
+  const st = g2gSave[kind] || {};
+  const spec = G2G_TABS[kind];
+  const iso = state.dates[kind];
+  const saved = st.saved ? `<a href="https://www.wikitree.com/g2g/${escHtml(st.saved)}" target="_blank" rel="noopener">G2G post ${escHtml(st.saved)}</a>` : 'none yet';
+  const intro = `Once the ${escHtml(SHOWCASES[kind].label)} post for ${escHtml(formatDate(iso))} is up on G2G, paste its link (https://www.wikitree.com/g2g/2171234/...) or just its number. It is saved in the "G2G post" column of the ${escHtml(spec.tab)} tab, in the row for that date, and the Showcase Picker's Copy wiki row button uses it.`;
+  if (!backendUrl) return '<div class="form-text">Saving is switched off, because no backend address is set in <code>js/config.js</code>.</div>';
+  const note = loginMessage ? `<div class="sp-error" role="alert">${escHtml(loginMessage)}</div>` : '';
+  if (!session.signedIn) {
+    return `<div class="form-text mb-2">${intro}</div>
+      <button type="button" class="btn btn-sm sp-btn-green" data-signin="1">Sign in with WikiTree</button>
+      <div class="form-text">To save, sign in with WikiTree. It opens for the WikiTree Team and the helpers on the list. WikiTree checks who you are; this page never sees your password.</div>${note}`;
+  }
+  return `<div class="form-text mb-2">${intro}</div>
+    <label class="form-label" for="G2GId-${kind}">G2G post link or number</label>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+      <input class="form-control form-control-sm" style="max-width:22rem" id="G2GId-${kind}" type="text" autocomplete="off" data-g2g="value" value="${escHtml(st.value || '')}" placeholder="https://www.wikitree.com/g2g/… or the number">
+      <button type="button" class="btn btn-sm sp-btn-green" data-g2gsave="1"${st.busy ? ' disabled' : ''}>${st.busy ? 'Saving…' : 'Save to the schedule sheet'}</button></div>
+    <div class="form-text" role="status">On the sheet now: ${saved}. Signed in as ${escHtml(session.id)} (<a href="#" data-signout="1">sign out</a>).</div>
+    ${st.message ? `<div class="${st.error ? 'sp-error' : 'form-text'}" role="${st.error ? 'alert' : 'status'}">${escHtml(st.message)}</div>` : ''}${note}`;
+}
+
+/** Sends the number to the backend. A different number already on the sheet is replaced only after the person says yes. */
+async function saveG2g(kind, replace = false) {
+  const st = (g2gSave[kind] = g2gSave[kind] || {});
+  if (st.busy) return;
+  const id = g2gId(st.value);
+  if (!id) { st.message = 'That is not a G2G post link or number. Paste the post\'s address (https://www.wikitree.com/g2g/2171234/...) or just the number.'; st.error = true; renderAll(); return; }
+  st.busy = true; st.message = ''; st.error = false;
+  renderAll();
+  const res = await session.ask({ action: 'g2gid', kind, date: state.dates[kind], value: id, replace });
+  st.busy = false;
+  if (res.ok) {
+    st.saved = res.id; st.value = res.id;
+    setStep(kind, 4, true); // the post number is saved: step 4 is done
+    st.message = res.unchanged ? `The ${res.tab} tab already had G2G post ${res.id}, so nothing changed.`
+      : `Saved G2G post ${res.id} in the ${res.tab} tab, in the row for ${formatDate(state.dates[kind])}${res.rowName ? ` (${res.rowName})` : ''}.`;
+    renderAll();
+    return;
+  }
+  if (res.needsReplace) {
+    renderAll();
+    if (window.confirm(`${res.error}`)) { await saveG2g(kind, true); return; }
+    st.message = 'Nothing was changed.';
+    renderAll();
+    return;
+  }
+  st.message = res.signedOut ? 'Your sign-in ran out. Sign in with WikiTree again.' : (res.error || 'The backend did not save that.');
+  st.error = true;
+  renderAll();
+}
+
+/** If WikiTree just sent the browser back with its one-time code, finish the sign-in. */
+async function resumeSignIn() {
+  if (!backendUrl) return;
+  const login = await session.begin();
+  if (login && !login.ok) loginMessage = login.error || 'The WikiTree sign-in did not work.';
+  else if (login) loginMessage = '';
+  if (login) renderAll();
 }
 
 const sheetState = {}; // per showcase: { busy, message } for the schedule sheet
@@ -1762,6 +2010,9 @@ async function loadSheet(kind) {
       }
     }
     v.fromSheet = came;
+    const g = (g2gSave[kind] = g2gSave[kind] || {});
+    g.saved = r.g2g || '';
+    if (r.g2g && !(g.value || '').trim()) g.value = r.g2g;
     let named = '';
     if (r.name && !(v.name || '').trim()) { v.name = r.name; named = ` The name "${r.name}" came from the sheet.`; }
     if (extras.length) named += ` Also filled in from the sheet: ${extras.join(', ')}.`;
@@ -1784,7 +2035,6 @@ function lookupHtml(kind) {
 }
 
 function fieldHtml(kind, f) {
-  if (f.lookup) return lookupHtml(kind);
   const v = state.values[kind][f.key] || '';
   const id = `F-${kind}-${f.key}`;
   if (f.check) {
@@ -1974,22 +2224,43 @@ async function runLeaderLookup(kind, name, v, study) {
 let sheetJoins = null; // the join post links from the sheet; null while they are being read
 let current = null; // the post last drawn, so the Copy buttons copy exactly what is on screen
 
+/** One numbered step with its Done box. `kind` is the showcase, so the tick is kept for it. */
+function stepHtml(kind, n, title, body) {
+  const done = doneSteps(kind).has(n);
+  return `<div class="sp-step${done ? ' is-done' : ''}" id="Step${n}"><div class="sp-stepno" aria-hidden="true">${done ? '&#10003;' : n}</div><div class="sp-stepbody">
+  <div class="sp-stephead"><h3 class="sp-steptitle"><span class="visually-hidden">Step ${n}: </span>${title}</h3>
+    <label class="sp-stepdone"><input class="form-check-input" type="checkbox" data-step="${n}"${done ? ' checked' : ''}> Done</label></div>${body}</div></div>`;
+}
+
+/** The title above the steps: how many there are, a bar showing how many are done, and a link to the first one that is not. */
+function progressHtml(kind) {
+  const names = STEP_NAMES(kind);
+  const done = doneSteps(kind);
+  const next = names.findIndex((_, i) => !done.has(i + 1)) + 1;
+  const link = next ? `<a href="#Step${next}" data-gostep="${next}">Go to step ${next}: ${escHtml(names[next - 1])}</a>` : '<b>All steps are done.</b>';
+  return `<div class="box sp-progress"><h2 class="sp-progresstitle">Steps to post the ${escHtml(SHOWCASES[kind].label)} showcase: ${names.length} steps</h2>
+    <div class="progress" role="progressbar" aria-label="Steps done" aria-valuemin="0" aria-valuemax="${names.length}" aria-valuenow="${done.size}"><div class="progress-bar" style="width:${Math.round((done.size / names.length) * 100)}%"></div></div>
+    <div class="sp-progresstext">${done.size} of ${names.length} steps done. ${link}</div></div>`;
+}
+
 function renderOut() {
   const kind = state.tab;
   const post = g2gPost(kind, state.values[kind], sheetJoins);
   current = post;
   const out = $('#Out');
   const hasName = Boolean((state.values[kind].name || '').trim());
+  const nameWhat = kind === 'ons' ? 'surname' : kind === 'ops' ? 'place' : kind === 'projects' ? 'project name' : 'cemetery category name';
+  const waiting = `<div class="status">Type the ${nameWhat} on the left to see this step.</div>`;
+  const step1 = stepHtml(kind, 1, 'In G2G, choose <a href="https://www.wikitree.com/g2g/ask" target="_blank" rel="noopener">Ask a Question</a>. Category: <b>The Tree House</b>.', '');
+  const step2 = kind === 'projects'
+    ? stepHtml(kind, 2, 'Fill in the facts on the left', '<div class="form-text">A project has no look-up. Type what you know from its page; anything left empty is left out of the post.</div>')
+    : stepHtml(kind, 2, 'Press Look up facts on WikiTree+', lookupHtml(kind));
   if (!hasName) {
-    out.innerHTML = `<div class="status">Type the ${kind === 'ons' ? 'surname' : kind === 'ops' ? 'place' : kind === 'projects' ? 'project name' : 'cemetery category name'} to see the post.</div>`;
+    out.innerHTML = `${progressHtml(kind)}${step1}${step2}${stepHtml(kind, 3, 'Copy each part below into the matching box', waiting)}${stepHtml(kind, 4, 'After you post, save the G2G post number', waiting)}`;
     return;
   }
   const length = post.titleLength > 60 ? ` <span class="sp-badge gold">${post.titleLength} characters</span>` : ` <span class="sp-muted">(${post.titleLength} characters)</span>`;
-  out.innerHTML = `
-    <ol class="sp-steps">
-      <li>In G2G, choose <a href="https://www.wikitree.com/g2g/ask" target="_blank" rel="noopener">Ask a Question</a>. Category: <b>The Tree House</b>.</li>
-      <li>Copy each part below into the matching box. Paste the post into the editor with Ctrl+V (or Cmd+V).</li>
-    </ol>
+  const sections = `<div class="form-text mb-2">Paste the post into the editor with Ctrl+V (or Cmd+V).</div>
     <div class="box">${copyRow('The question in one sentence (title)', post.title, 'title', length)}</div>
     <div class="box"><div class="sp-copyrow"><div class="sp-copylabel">More information for the question (the post)</div>
       <button type="button" class="btn btn-primary btn-sm" data-copybody="1">Copy post (formatted)</button></div>
@@ -1999,6 +2270,7 @@ function renderOut() {
     <div class="box">${copyRow('Picture address (if the picture does not appear after pasting)', post.image.url, 'imageurl')}
       <div class="mt-2">${copyRow('Picture description (alt text)', post.image.alt, 'alt')}</div></div>
     <div class="box green"><h3>Check before posting</h3><ul class="mb-0">${post.notes.map((n) => `<li>${escHtml(n)}</li>`).join('')}</ul></div>`;
+  out.innerHTML = `${progressHtml(kind)}${step1}${step2}${stepHtml(kind, 3, 'Copy each part below into the matching box', sections)}${stepHtml(kind, 4, 'After you post, save the G2G post number', `<div class="box" id="G2gSave">${g2gSaveHtml(kind)}</div>`)}`;
   $('#Preview').replaceChildren(...toElements(post.body));
 }
 
@@ -2009,6 +2281,19 @@ function renderAll() {
 }
 
 function onInput(event) {
+  if (event.target.dataset && event.target.dataset.step) {
+    const n = Number(event.target.dataset.step);
+    setStep(state.tab, n, event.target.checked);
+    renderOut();
+    const again = $(`[data-step="${n}"]`);
+    if (again) again.focus(); // the page was redrawn: keep the keyboard on the box that was ticked
+    return;
+  }
+  if (event.target.dataset && event.target.dataset.g2g) {
+    const st = (g2gSave[state.tab] = g2gSave[state.tab] || {});
+    st.value = event.target.value;
+    return;
+  }
   const wasEmpty = !(state.values[state.tab].name || '').trim();
   const kind = state.tab;
   const el = event.target;
@@ -2022,10 +2307,15 @@ function onInput(event) {
 
 function onClick(event) {
   if (event.target.closest('[data-lookup]')) { runLookup(state.tab); return; }
+  if (event.target.closest('[data-g2gsave]')) { saveG2g(state.tab); return; }
+  if (event.target.closest('[data-signin]')) { signIn(); return; }
+  if (event.target.closest('[data-signout]')) { event.preventDefault(); session.signOut(); loginMessage = ''; renderAll(); return; }
   const tab = event.target.closest('[data-tab]');
   if (event.target.closest('[data-sheet]')) { loadSheet(state.tab); return; }
   if (tab) { state.tab = tab.dataset.tab; renderAll(); if (!sheetTried.has(`${state.tab}|${state.dates[state.tab]}`)) loadSheet(state.tab); return; }
-  if (event.target.closest('[data-clear]')) { state.values[state.tab] = { social: {}, pickKey: (state.picks[state.tab] || {}).key }; save(); renderAll(); return; }
+  if (event.target.closest('[data-clear]')) { state.values[state.tab] = { social: {}, pickKey: (state.picks[state.tab] || {}).key }; delete stepsDone[stepKey(state.tab)]; setStep(state.tab, 0, false); save(); renderAll(); return; }
+  const go = event.target.closest('[data-gostep]');
+  if (go) { event.preventDefault(); const step = document.getElementById(`Step${go.dataset.gostep}`); if (step) step.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   if (!current) return;
   const body = event.target.closest('[data-copybody]');
   if (body) { copyRich(toHtml(current.body), toPlain(current.body), $('#Preview'), body); return; }
@@ -2037,12 +2327,13 @@ function onClick(event) {
 
 function init() {
   $('#Footer').innerHTML = `<p>G2G post page, Showcase Picker v${escHtml(VERSION)} (${escHtml(RELEASED)}) &middot; Created by <a href="https://www.wikitree.com/wiki/Robinson-27225">Robinson-27225</a> &middot;
-    This page only makes text to copy. It does not post to G2G or send anything anywhere.</p>`;
+    This page makes text to copy. It does not post to G2G. When you sign in with WikiTree and press Save to the schedule sheet, it sends only the G2G post number (and your sign-in) to the Showcase Picker's backend.</p>`;
   document.addEventListener('input', onInput);
   document.addEventListener('click', onClick);
   renderAll();
   loadSheet(state.tab); // the day's links (and name) from the sheet, once when the page opens
   fetchJoinLinks().then((r) => { sheetJoins = r; renderOut(); });
+  resumeSignIn(); // finish a WikiTree sign-in the browser just came back from
 }
 
 init();

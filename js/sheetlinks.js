@@ -4,7 +4,8 @@
 // Columns are found by their header text in row 1, never by letter, because the letters differ per tab and may move.
 
 import { normalizeDate } from './dates.js';
-import { parseCsv } from './wtplus.js';
+import { parseCsv } from './csv.js';
+import { G2G_HEADER, g2gId } from './g2gid.js';
 
 const SHEET_ID = '1WcUfFolHwh40y7JAATXSHD9LNJrp6zPOlJsvLGmZyKo';
 
@@ -45,8 +46,8 @@ const csvUrl = (tab) => `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz
 
 /** A G2G post typed as its link or as its number alone, as the standard address; '' for anything else. */
 export function g2gLink(value) {
-  const m = String(value || '').trim().match(/^(?:(?:https?:\/\/)?(?:www\.)?wikitree\.com\/g2g\/)?(\d{3,})(?:[/?#]\S*)?$/i);
-  return m ? `https://www.wikitree.com/g2g/${m[1]}` : '';
+  const id = g2gId(value);
+  return id ? `https://www.wikitree.com/g2g/${id}` : '';
 }
 
 /**
@@ -84,7 +85,7 @@ export async function fetchJoinLinks(fetchFn = (...args) => fetch(...args)) {
 
 /**
  * Finds the row for a date in a tab's CSV text.
- * Returns { ok, found, date, name, links, extra, updated, tab } (found is false when no row has that date), or { ok: false, error }.
+ * Returns { ok, found, date, name, g2g (the number of the showcase's own G2G post, or ''), links, extra, updated, tab } (found is false when no row has that date), or { ok: false, error }.
  */
 export function findSheetRow(kind, csvText, iso) {
   const spec = SHEET_TABS[kind];
@@ -103,6 +104,7 @@ export function findSheetRow(kind, csvText, iso) {
     if (isLink(value)) links[key] = value;
   }
   const updatedAt = header.indexOf('links updated');
+  const g2gAt = header.indexOf(G2G_HEADER.toLowerCase());
   const extra = {};
   for (const [head, key] of Object.entries(EXTRA_HEADERS[kind] || {})) {
     const at = header.indexOf(norm(head));
@@ -116,6 +118,7 @@ export function findSheetRow(kind, csvText, iso) {
     tab: spec.tab,
     date: String(row[dateAt] || '').trim(),
     name: nameAt >= 0 ? String(row[nameAt] || '').trim() : '',
+    g2g: g2gAt >= 0 ? g2gId(row[g2gAt]) : '',
     links,
     updated: updatedAt >= 0 ? String(row[updatedAt] || '').trim() : '',
   };

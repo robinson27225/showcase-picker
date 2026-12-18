@@ -2,7 +2,7 @@
 
 This is the small program that sits behind the page. It runs in your Google account and does four things:
 
-- **Checks the code** you type into the page, so the schedule never reaches anyone who does not have it.
+- **Checks the WikiTree sign-in**: WikiTree says who is signing in, and only a WikiTree ID on the list in `js/team.js` gets through, so the schedule never reaches anyone else.
 - **Reads this week from the live sheets and the Trello board** (the page's data, no refresh task needed).
 - **Refresh now**: reads them again when you press the button.
 - **Writes a pick back**, only after the page has shown you exactly what will change and you press **Write it**.
@@ -19,7 +19,8 @@ backend always use the same rules. Do not edit it by hand.
 | One Name Studies (Tuesday) | The surname, spelled with underscores like the rest of the column | Social Media Post Schedule, tab **ONS Showcase**, column A of the row whose date (column B) is that Tuesday |
 | One Place Studies (Wednesday) | The Wednesday as the card's **due date**, at 9:00 AM Mountain time | The study's card on the Trello board One Place Studies - Studies. This is how the Saturday graphic task knows which study to build |
 | Projects (Thursday) | The Thursday as the project's **Post Week** | Tab **Project Showcase**, column C. The Upcoming tab's "PSH pick" finds the project by that date |
-| Cemeteries (Friday) | The cemetery category name and its profile count | Tab **Cemetery Showcase**, columns C and E of the row whose date is that Friday |
+| Cemeteries (Friday) | The cemetery category name and its profile count, and the region when it differs from the rotation | Tab **Cemetery Showcase**, columns C and E (and B, the region) of the row whose date is that Friday |
+| Cemeteries, past weeks | `Posted` in Status for past Fridays that say Proposed or nothing | Tab **Cemetery Showcase**, column G, only after a confirmation |
 
 It never changes the Cemetery link, Theme match, Status, or Notes columns, and it never adds or deletes rows or cards. It stops
 and says so when:
@@ -48,7 +49,7 @@ Schedule). The script runs as that account.
 
 1. Press **Deploy**, then **New deployment**. Next to "Select type", choose **Web app**.
 2. Description: `Showcase Picker 0.1.0`. **Execute as: Me.** **Who has access: Anyone.** ("Anyone" only means the address works without a Google
-   sign-in. Nothing is returned without the code.)
+   sign-in. Nothing is returned unless WikiTree has confirmed the sign-in and the WikiTree ID is on the list.)
 3. Press **Deploy**. Google asks you to authorize the script: choose your account and allow it. (If you see "Google hasn't verified this
    app", choose **Advanced**, then **Go to Showcase Picker backend**. It is your own script.)
 4. Copy the **Web app URL** (it ends in `/exec`). Send it to Claude so it goes into `js/config.js`. It is an address, not a secret.
@@ -70,15 +71,16 @@ A Trello token with write access can change anything your Trello account can cha
 in the script's private settings (next step), never in the page, this folder, a document, or a chat. To cancel it later, remove the
 Showcase Picker app from https://trello.com/your/account (Settings, Applications).
 
-### 4. Put the three secrets in the script's private settings
+### 4. Put the Trello secrets in the script's private settings
 
-In the Apps Script editor, open **Project Settings** (the gear), scroll to **Script Properties**, and add three properties:
+In the Apps Script editor, open **Project Settings** (the gear), scroll to **Script Properties**, and add two properties:
 
 | Property | Value |
 |---|---|
-| `HOST_CODE` | A code you choose and share with Liza (and Abby and Eowyn, if they back you up). It is the only password for the page. |
 | `TRELLO_KEY` | The API key from step 3 |
 | `TRELLO_TOKEN` | The token from step 3 |
+
+There is no code to set. People sign in with WikiTree (the list is in `js/team.js`).
 
 ### 5. Check it
 
@@ -92,11 +94,11 @@ Send Claude the Web app URL. It goes into `js/config.js` as `BACKEND_URL`, and y
 
 ## Changing it later
 
-- **A new code:** change `HOST_CODE` in Script Properties. Nothing else.
+- **Let someone in (or take someone out):** change the list in `js/team.js`, run `npm run script`, paste the new `ShowcasePicker.gs`, and deploy a new version (next line). Someone taken off the list is turned away on their next request.
 - **New Trello key or token:** change the two properties.
 - **New code from Claude:** paste the new `ShowcasePicker.gs` over the old one, then **Deploy**, **Manage deployments**, the pencil, **Version: New version**, **Deploy**.
   The web address stays the same.
-- **Wrong codes:** eight wrong codes in ten minutes lock the page for ten minutes, for everyone.
+- **Signed in a long time:** a sign-in lasts six hours, then the page asks to sign in again.
 
 ## What was and was not tested
 

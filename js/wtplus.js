@@ -6,6 +6,7 @@
 // The leader sees the numbers in editable boxes before they go into the post. One search per request, one after another.
 
 import { isProjectProfile } from './config.js';
+import { parseCsv } from './csv.js';
 
 const PLUS = 'https://plus.wikitree.com/function/WTWebProfileSearch/ShowcasePicker';
 const MAX_ROWS = 30000; // about 6 MB of CSV; a bigger group is counted but not summarized. WikiTree+ sends 5,000 unless both sizes are given.
@@ -23,33 +24,6 @@ export function plusQuery(kind, name) {
   const words = String(name || '').replace(/["]/g, '').replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
   if (!words) return '';
   return kind === 'ons' ? `LastNameAtBirth="${words}"` : `Location="${words}"`;
-}
-
-/** CSV text: ";" between values by default (WikiTree+), or any separator; quoted values may hold line breaks. Returns rows of text. */
-export function parseCsv(text, sep = ';') {
-  const rows = [];
-  let row = [];
-  let cur = '';
-  let quoted = false;
-  const src = String(text || '');
-  for (let i = 0; i < src.length; i += 1) {
-    const c = src[i];
-    if (quoted) {
-      if (c === '"') {
-        if (src[i + 1] === '"') { cur += '"'; i += 1; } else quoted = false;
-      } else cur += c;
-    } else if (c === '"') quoted = true;
-    else if (c === sep) { row.push(cur); cur = ''; }
-    else if (c === '\n' || c === '\r') {
-      if (c === '\r' && src[i + 1] === '\n') i += 1;
-      row.push(cur);
-      rows.push(row);
-      row = [];
-      cur = '';
-    } else cur += c;
-  }
-  if (cur || row.length) { row.push(cur); rows.push(row); }
-  return rows;
 }
 
 // Spellings that are one country, so they are counted together.

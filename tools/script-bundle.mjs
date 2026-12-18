@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // Dependency order. regions.js needs config.js (the rotation); build.js needs dates.js and regions.js; and so on.
-const SHARED = ['config.js', 'dates.js', 'regions.js', 'build.js', 'trello.js', 'assemble.js', 'writeplan.js'];
+const SHARED = ['config.js', 'dates.js', 'regions.js', 'build.js', 'trello.js', 'assemble.js', 'g2gid.js', 'writeplan.js', 'team.js'];
 
 export function scriptBundle() {
   const parts = SHARED.map((file) => {

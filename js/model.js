@@ -5,6 +5,7 @@ import { addMonths, diffDays, formatDate, inRange } from './dates.js';
 import { nameKey, spaced, underscored } from './build.js';
 import { CEMETERY_RULES, PLACEHOLDERS, ROTATION, ROTATION_START, VARIETY_WEEKS, WIKI_ROW, WIKI_ROW_CELLS } from './config.js';
 import { CONTINENTS } from './regions.js';
+import { G2G_TABS } from './g2gid.js';
 
 const PRECISION_ORDER = { week: 0, day: 1, month: 2 };
 
@@ -142,6 +143,15 @@ export function rankCandidates({ candidates, schedule, region, targetISO, minPro
     .sort((a, b) => Number(b.eligible) - Number(a.eligible) || (b.profiles ?? -1) - (a.profiles ?? -1) || a.name.localeCompare(b.name));
 }
 
+/**
+ * When a cemetery was the Cemetery Showcase and when it is next: the dates of the schedule rows that name it, split at today
+ * like studyDates() does for the other showcases (a Friday is "last featured" from that day on). Both are null when it is on none.
+ */
+export function cemeteryDates(name, scheduleRows, todayISO) {
+  const key = nameKey(name);
+  return studyDates((scheduleRows || []).filter((r) => r.name && nameKey(r.name) === key).map((r) => r.date), todayISO);
+}
+
 /** The row of the schedule for exactly this date, if any. */
 export const scheduleFor = (schedule, iso) => schedule.find((r) => r.date === iso) || null;
 
@@ -260,9 +270,11 @@ const WIKI_BREAKERS = /[|[\]{}<>]/;
 
 /**
  * The wiki table row for one pick: { text, warnings }. `item` has the shape of the rows of that tab (the same one
- * placeholderBlock reads) and `iso` is the showcase date, whose weekday gives the Day cell.
+ * placeholderBlock reads) and `iso` is the showcase date, whose weekday gives the Day cell. `g2g` is the number of the showcase's
+ * own G2G post for that date (from the G2G post column of its tab): it fills {{G2GLink|}}. Left out (undefined), the cell stays
+ * empty with no warning; '' means the sheet was read and has none yet; null means the sheet could not be read.
  */
-export function wikiRow(kind, item, iso) {
+export function wikiRow(kind, item, iso, g2g) {
   const spec = WIKI_ROW[kind];
   const warnings = [];
   if (!spec) return { text: '', warnings: [`There is no wiki row for "${kind}".`] };
@@ -293,15 +305,19 @@ export function wikiRow(kind, item, iso) {
   }
   if (!name) warnings.push('The name is empty.');
   if (WIKI_BREAKERS.test(`${name}${link}`)) warnings.push(`${name}: the name has a character that can break wiki markup (one of | [ ] { } < >). Check the row after pasting.`);
+  const tab = (G2G_TABS[kind] || {}).tab;
+  if (g2g === '') warnings.push(`${name || 'This showcase'}: no G2G post number is saved on the ${tab} tab for ${formatDate(iso)} yet, so {{G2GLink|}} is empty. The save box on the G2G page fills it in.`);
+  else if (g2g === null) warnings.push(`${name || 'This showcase'}: the schedule sheet could not be read, so {{G2GLink|}} is empty.`);
   const subject = `${spec.sep}{{Tag Link|${spec.tag}}}<br>'''[[${link}|${name}]]'''<br>[[Image:${image}|${spec.width}px]]`;
-  return { text: ['|-', `|${day}`, subject, ...WIKI_ROW_CELLS].join('\n'), warnings };
+  const cells = g2g ? WIKI_ROW_CELLS.map((c) => c.replace('{{G2GLink|}}', `{{G2GLink|${g2g}}}`)) : WIKI_ROW_CELLS;
+  return { text: ['|-', `|${day}`, subject, ...cells].join('\n'), warnings };
 }
 
 /** Rows for several picks, in date order (Tuesday to Friday): { text, rows: [{ kind, text, warnings }], warnings }. */
 export function wikiRows(entries) {
   const rows = [...entries]
     .sort((a, b) => String(a.iso).localeCompare(String(b.iso)))
-    .map((e) => ({ kind: e.kind, ...wikiRow(e.kind, e.item, e.iso) }));
+    .map((e) => ({ kind: e.kind, ...wikiRow(e.kind, e.item, e.iso, e.g2g) }));
   return { text: rows.map((r) => r.text).join('\n'), rows, warnings: rows.flatMap((r) => r.warnings) };
 }
 

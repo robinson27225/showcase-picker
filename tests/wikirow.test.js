@@ -124,3 +124,24 @@ test('wikiRows: the picks come out in day order, Tuesday to Friday, whatever ord
   assert.equal(out.warnings.length, 1, 'the project has no image');
   assert.equal(wikiRows([]).text, '');
 });
+
+test('G2G post number: it fills {{G2GLink|}} in the last cell, and the other cells are unchanged', () => {
+  const plain = wikiRow('ons', { surname: 'Dew' }, '2026-12-08');
+  const row = wikiRow('ons', { surname: 'Dew' }, '2026-12-08', '2171234');
+  assert.equal(lines(row).at(-1), '|[https://www.youtube.com/post// Link]<br>{{G2GLink|2171234}}');
+  assert.deepEqual(lines(row).slice(0, -1), lines(plain).slice(0, -1));
+  assert.deepEqual(row.warnings, []);
+});
+
+test('G2G post number: none saved yet warns and leaves the cell empty; an unreadable sheet says so; not asked says nothing', () => {
+  const none = wikiRow('ops', { name: 'Porto, Norte' }, '2026-12-09', '');
+  assert.equal(lines(none).at(-1), '|[https://www.youtube.com/post// Link]<br>{{G2GLink|}}');
+  assert.match(none.warnings.join(' '), /no G2G post number is saved on the OPS Showcase tab for Wed 9 Dec 2026/);
+  assert.match(wikiRow('ons', { surname: 'Dew' }, '2026-12-08', null).warnings.join(' '), /could not be read/);
+  assert.deepEqual(wikiRow('ons', { surname: 'Dew' }, '2026-12-08', undefined).warnings, []);
+});
+
+test('G2G post number: wikiRows passes each entry\'s number to its own row', () => {
+  const out = wikiRows([{ kind: 'ops', iso: '2026-12-09', item: { name: 'Porto, Norte' }, g2g: '2000002' }, { kind: 'ons', iso: '2026-12-08', item: { surname: 'Dew' }, g2g: '2000001' }]);
+  assert.deepEqual(out.rows.map((r) => [r.kind, r.text.split('\n').at(-1).match(/G2GLink\|(\d*)/)[1]]), [['ons', '2000001'], ['ops', '2000002']]);
+});

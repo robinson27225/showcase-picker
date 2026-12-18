@@ -114,6 +114,23 @@ table.sp-table tr.is-chosen > td { background: #e3f3dc; box-shadow: inset 0 1px 
 
 /* G2G post page (g2g.html) */
 .sp-steps { padding-left: 1.25rem; margin-bottom: 1rem; }
+/* The title bar of the picker: the page title, and the button to the G2G post page at the top right. */
+.sp-titlebar { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.sp-titlebar .btn { margin-top: .5rem; }
+/* The progress through the steps on the G2G page, and each step's Done box. */
+.sp-progresstitle { font-size: 1.15rem; margin: 0 0 .5rem; }
+.sp-progress .progress { height: .9rem; background: #e3e8e4; border-radius: 999px; }
+.sp-progress .progress-bar { background: #25422B; border-radius: 999px; }
+.sp-progresstext { margin-top: .4rem; }
+.sp-stephead { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
+.sp-stepdone { display: flex; align-items: center; gap: .35rem; font-size: .9rem; white-space: nowrap; margin-top: .35rem; cursor: pointer; }
+.sp-step.is-done .sp-stepno { background: #fcb815; color: #25422B; }
+.sp-step { scroll-margin-top: 1rem; }
+/* The numbered steps down the right of the G2G page. */
+.sp-step { display: flex; gap: .75rem; margin-bottom: 1rem; }
+.sp-stepno { flex: 0 0 2rem; height: 2rem; border-radius: 50%; background: #25422B; color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.sp-stepbody { flex: 1 1 auto; min-width: 0; }
+.sp-steptitle { font-size: 1.05rem; font-weight: 700; margin: .3rem 0 .4rem; }
 .sp-copyrow { display: flex; gap: .75rem; align-items: start; justify-content: space-between; }
 .sp-copylabel { font-size: .85rem; color: var(--sp-muted); margin-bottom: .15rem; }
 .sp-copytext { display: block; white-space: pre-wrap; word-break: break-word; color: #333333; background: transparent; font-size: .9rem; }

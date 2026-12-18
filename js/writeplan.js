@@ -8,8 +8,9 @@
 //   notes: facts worth showing next to the confirmation.
 
 import { formatDate, normalizeDate, weekdayOf } from './dates.js';
-import { clean, nameKey, spaced, underscored } from './build.js';
+import { clean, nameKey, regionName, spaced, underscored } from './build.js';
 import { WEEKDAYS } from './config.js';
+import { G2G_HEADER, G2G_TABS, g2gId } from './g2gid.js';
 
 const fail = (error) => ({ ok: false, error, changes: [], conflicts: [], notes: [] });
 
@@ -102,8 +103,10 @@ export function planOns({ table, iso, name, profileSurnames = null }) {
  * Cemetery Showcase: the cemetery name (column C) and profile count (column E) of the row whose date is the Friday. The
  * category link (column D) is a formula that spills down from the first row, and Status and Notes are Azure's, so those
  * are left alone. When the profile count is not known, the old count is cleared rather than left next to a new name.
+ * When the pick's region is given and is not the week's region, the Region cell (column B, a formula per row that gives the
+ * rotation) is replaced by the pick's region for that week only; the other weeks keep the rotation.
  */
-export function planCemetery({ table, iso, name, profiles }) {
+export function planCemetery({ table, iso, name, profiles, region }) {
   const bad = checkDate('cemeteries', iso);
   if (bad) return fail(bad);
   const cemetery = clean(name);
@@ -127,9 +130,48 @@ export function planCemetery({ table, iso, name, profiles }) {
       from: oldCount, to: count == null ? '(blank)' : count.toLocaleString('en-US'), value: count == null ? '' : count,
     });
   }
+  const wanted = regionName(region);
+  const regionAt = (table[0] || []).map((h) => clean(h).toLowerCase()).indexOf('region (rotation)');
+  const oldRegion = regionAt >= 0 ? clean(row[regionAt]) : '';
   const notes = ['The category link, Theme match, Status and Notes are not changed.'];
+  if (wanted && regionAt < 0) notes.push('The Region column was not found, so the region was not changed.');
+  else if (wanted && nameKey(regionName(oldRegion)) !== nameKey(wanted)) {
+    const to = `${wanted}, Cemeteries`;
+    changes.unshift({ type: 'sheet', sheet: 'Cemetery Showcase', cell: `${colLetter(regionAt)}${hit.row + 1}`, label: `Cemetery Showcase, ${formatDate(iso)}: region`, from: oldRegion, to, value: to });
+    notes.push(`The region for ${formatDate(iso)} changes from ${regionName(oldRegion) || '(blank)'} to ${wanted}. The other weeks keep the rotation.`);
+  } else if (!wanted && oldName !== cemetery) {
+    notes.push('No region was given for this pick, so the Region cell is not changed. Check that it fits.');
+  }
   if (!changes.length) notes.unshift(`${formatDate(iso)} already has ${cemetery}, so nothing changes.`);
   if (count == null && changes.length) notes.push('The profile count was not known, so the old count is cleared. Type the new one in the sheet.');
+  return { ok: true, error: '', changes, conflicts: [], notes };
+}
+
+/**
+ * Cemetery Showcase, after the week: every Friday before today that has a cemetery and still says Proposed (or nothing)
+ * becomes Posted. Any other status Azure typed (for example Skipped) is left as it is. The picker cannot see whether a
+ * post really went out, so the confirmation says so.
+ */
+export function planPastWeeks({ table, todayISO }) {
+  const { idx, error } = columns(table, { date: 'Post date (Fri)', name: 'Cemetery category name', status: 'Status' });
+  if (error) return fail(error);
+  const changes = [];
+  const kept = [];
+  let noCemetery = 0;
+  table.forEach((row, i) => {
+    if (i === 0) return;
+    const iso = normalizeDate(clean(row[idx.date]));
+    if (!iso || iso >= todayISO) return;
+    if (!clean(row[idx.name])) { noCemetery += 1; return; }
+    const status = clean(row[idx.status]);
+    if (/^posted$/i.test(status)) return;
+    if (status && !/^proposed$/i.test(status)) { kept.push(`${formatDate(iso)} (${status})`); return; }
+    changes.push({ type: 'sheet', sheet: 'Cemetery Showcase', cell: `${colLetter(idx.status)}${i + 1}`, label: `Cemetery Showcase, ${formatDate(iso)}: status`, from: status, to: 'Posted', value: 'Posted' });
+  });
+  const notes = ['Only Fridays before today that have a cemetery and say Proposed (or nothing) are changed. The picker cannot see whether a post went out; the Social Scheduler shows that.'];
+  if (kept.length) notes.push(`Left as typed: ${kept.join(', ')}.`);
+  if (noCemetery) notes.push(`${noCemetery} past ${noCemetery === 1 ? 'Friday has' : 'Fridays have'} no cemetery and ${noCemetery === 1 ? 'was' : 'were'} left alone.`);
+  if (!changes.length) notes.unshift('Every past Friday with a cemetery already says Posted, so nothing changes.');
   return { ok: true, error: '', changes, conflicts: [], notes };
 }
 
@@ -202,6 +244,49 @@ export function planOps({ places, iso, name, cardId, replaceOther = false, hour 
   }
   notes.push('The Trello due date is how the Saturday graphic task knows which study to build.');
   return { ok: true, error: '', changes, conflicts, notes };
+}
+
+// ------------------------------------------------------------------------------------------------------------ G2G post number
+// After a showcase's G2G post is up, the person who made it pastes its link or number on the G2G page. It is kept in the
+// showcase's own tab, in the row of the post date, under this header. The Copy wiki row button reads it back for {{G2GLink|}}.
+
+/**
+ * Saves a G2G post number in the showcase's own tab, in the row whose date is the showcase date. The "G2G post" column is added
+ * at the end of the tab when it is not there yet. A different number already in the cell is a conflict (replaceable) unless
+ * `replace` is true. Returns the usual plan plus { id, rowName, tab, existing }.
+ */
+export function planG2gId({ table, kind, iso, value, replace = false }) {
+  const spec = G2G_TABS[kind];
+  if (!spec) return fail('There is no G2G post column for that showcase.');
+  const bad = checkDate(kind, iso);
+  if (bad) return fail(bad);
+  const id = g2gId(value);
+  if (!id) return fail('That is not a G2G post link or number. Paste the post\'s address (https://www.wikitree.com/g2g/2171234/...) or just the number.');
+  const { idx, error } = columns(table, { date: spec.dateHeader });
+  if (error) return fail(error);
+  const hit = rowForDate(table, idx.date, iso, `The ${spec.tab} tab`);
+  if (hit.error) return fail(hit.error);
+  const headers = (table[0] || []).map((h) => clean(h).toLowerCase());
+  const nameAt = headers.indexOf(spec.nameHeader.toLowerCase());
+  const rowName = nameAt >= 0 ? clean(table[hit.row][nameAt]) : '';
+  let at = headers.indexOf(G2G_HEADER.toLowerCase());
+  const changes = [];
+  const notes = [];
+  const base = { id, rowName, tab: spec.tab, existing: '' };
+  if (at < 0) {
+    at = headers.length;
+    changes.push({ type: 'sheet', sheet: spec.tab, cell: `${colLetter(at)}1`, label: `${spec.tab}: new column "${G2G_HEADER}"`, from: '(none)', to: G2G_HEADER, value: G2G_HEADER });
+    notes.push(`The ${spec.tab} tab has no "${G2G_HEADER}" column yet, so it is added at the end (column ${colLetter(at)}).`);
+  }
+  const old = clean(table[hit.row][at]);
+  base.existing = g2gId(old) || old; // a number a sheet showed with commas is reported without them
+  if (old && g2gId(old) === id) {
+    notes.push(`${formatDate(iso)} already has G2G post ${id}, so nothing changes.`);
+    return { ok: true, error: '', changes, conflicts: [], notes, ...base };
+  }
+  const conflicts = old && !replace ? [{ replaceable: true, message: `${spec.tab} already has "${base.existing}" as the G2G post for ${formatDate(iso)}${rowName ? ` (${rowName})` : ''}. Replace it with ${id}?` }] : [];
+  changes.push({ type: 'sheet', sheet: spec.tab, cell: `${colLetter(at)}${hit.row + 1}`, label: `${spec.tab}, ${formatDate(iso)}: G2G post`, from: old || '(blank)', to: id, value: Number(id) });
+  return { ok: true, error: '', changes, conflicts, notes, ...base };
 }
 
 /** A fingerprint of a plan's changes, so a write can be refused when the sheet changed after the confirmation was shown. */

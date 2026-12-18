@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { colLetter, localToUtcIso, planCemetery, planKey, planOns, planOps, planProject, serialOf } from '../js/writeplan.js';
+import { colLetter, localToUtcIso, planCemetery, planG2gId, planKey, planOns, planOps, planProject, serialOf } from '../js/writeplan.js';
+import { G2G_HEADER, G2G_TABS, g2gId } from '../js/g2gid.js';
+import { SHEET_TABS } from '../js/sheetlinks.js';
 
 // The zone's offset from UTC in minutes at a moment, the same job Utilities.formatDate does inside Apps Script.
 const offsetOf = (zone) => (ms) => {
@@ -146,4 +148,117 @@ test('planKey changes when anything about the planned writes changes', () => {
   const a = planKey(ops({ replaceOther: true }).changes);
   assert.equal(a, planKey(ops({ replaceOther: true }).changes));
   assert.notEqual(a, planKey(planOps({ places, iso: '2026-12-23', name: 'Porto, Norte', offsetMinutesAt: denver }).changes));
+});
+
+import { planPastWeeks } from '../js/writeplan.js';
+
+test('planCemetery: a cemetery in another region than the week changes that week\'s Region cell, and only that one', () => {
+  const plan = planCemetery({ table: cemTable, iso: '2026-12-18', name: 'Pioneer Cemetery, Mason County, West Virginia', profiles: 27, region: 'North America' });
+  assert.equal(plan.ok, true);
+  assert.deepEqual(plan.changes.map((c) => [c.cell, c.from, c.to, c.value]), [
+    ['B3', 'Europe, Cemeteries', 'North America, Cemeteries', 'North America, Cemeteries'],
+    ['C3', 'Belfast City Cemetery, Belfast, Antrim', 'Pioneer Cemetery, Mason County, West Virginia', 'Pioneer Cemetery, Mason County, West Virginia'],
+    ['E3', '2,120', '27', 27],
+  ]);
+  assert.match(plan.notes.join(' '), /changes from Europe to North America\. The other weeks keep the rotation/);
+});
+
+test('planCemetery: the week\'s own region, "Europe, Cemeteries" spelled out, or no region at all leaves the Region cell alone', () => {
+  for (const region of ['Europe', 'europe', 'Europe, Cemeteries']) {
+    const plan = planCemetery({ table: cemTable, iso: '2026-12-18', name: 'Some Cemetery', profiles: 5, region });
+    assert.ok(plan.changes.every((c) => c.cell !== 'B3'), region);
+  }
+  const none = planCemetery({ table: cemTable, iso: '2026-12-18', name: 'Some Cemetery', profiles: 5 });
+  assert.ok(none.changes.every((c) => c.cell !== 'B3'));
+  assert.match(none.notes.join(' '), /No region was given/);
+  const missing = planCemetery({ table: [['Post date (Fri)', 'Cemetery category name', 'Profiles'], ['Fri 12/18/2026', 'A', '1']], iso: '2026-12-18', name: 'B', profiles: 2, region: 'Asia' });
+  assert.match(missing.notes.join(' '), /Region column was not found/);
+});
+
+const pastTable = [
+  ['Post date (Fri)', 'Region (rotation)', 'Cemetery category name', 'Category link', 'Profiles', 'Theme match?', 'Status', 'Notes'],
+  ['Fri 12/4/2026', 'Asia, Cemeteries', 'A Cemetery', '', '10', '', 'Proposed', ''],
+  ['Fri 12/11/2026', 'North America, Cemeteries', 'Mount Pleasant Cemetery, Toronto, Ontario', '', '3,167', '', 'Proposed', ''],
+  ['Fri 12/18/2026', 'Europe, Cemeteries', 'Belfast City Cemetery', '', '2,120', '', '', ''],
+  ['Fri 12/25/2026', 'Oceania, Cemeteries', 'Westminster Abbey', '', '221', '', 'Proposed', ''],
+  ['Fri 11/27/2026', 'Africa, Cemeteries', 'Old One', '', '40', '', 'Posted', ''],
+  ['Fri 11/20/2026', 'Africa, Cemeteries', 'Skipped One', '', '40', '', 'Skipped', ''],
+  ['Fri 11/13/2026', 'Africa, Cemeteries', '', '', '', '', '', ''],
+];
+
+test('planPastWeeks: Fridays before today with a cemetery and Proposed (or no status) become Posted; the rest are left alone', () => {
+  const plan = planPastWeeks({ table: pastTable, todayISO: '2026-12-19' });
+  assert.equal(plan.ok, true);
+  assert.deepEqual(plan.changes.map((c) => [c.cell, c.from, c.to, c.value]), [['G2', 'Proposed', 'Posted', 'Posted'], ['G3', 'Proposed', 'Posted', 'Posted'], ['G4', '', 'Posted', 'Posted']]);
+  assert.match(plan.notes.join(' '), /Left as typed: Fri 20 Nov 2026 \(Skipped\)/);
+  assert.match(plan.notes.join(' '), /1 past Friday has no cemetery/);
+});
+
+test('planPastWeeks: the Friday itself is not past until the next day, and nothing to do is a plain result', () => {
+  assert.deepEqual(planPastWeeks({ table: pastTable, todayISO: '2026-12-18' }).changes.map((c) => c.cell), ['G2', 'G3']);
+  assert.deepEqual(planPastWeeks({ table: pastTable, todayISO: '2026-12-04' }).changes, []);
+  const done = planPastWeeks({ table: pastTable, todayISO: '2026-12-04' });
+  assert.equal(done.ok, true);
+  assert.match(done.notes[0], /already says Posted/);
+  assert.match(planPastWeeks({ table: [['a', 'b']], todayISO: '2026-12-19' }).error, /not found/);
+});
+
+// ------------------------------------------------------------------------------------------------------------ G2G post number
+
+test('g2gId: a G2G link (with or without the title), a bare number, or a number a sheet showed with commas; nothing else', () => {
+  assert.equal(g2gId('https://www.wikitree.com/g2g/2171234/the-ons-showcase-peasley'), '2171234');
+  assert.equal(g2gId('wikitree.com/g2g/2171234'), '2171234');
+  assert.equal(g2gId(' 2171234 '), '2171234');
+  assert.equal(g2gId(2171234), '2171234');
+  assert.equal(g2gId('2,171,234'), '2171234');
+  for (const bad of ['', '12', 'abc', 'https://www.wikitree.com/wiki/Space:Peasley_Name_Study', 'https://example.com/g2g/2171234', null, undefined]) assert.equal(g2gId(bad), '', String(bad));
+});
+
+test('G2G_TABS names the same tabs and headers as the page reads in sheetlinks.js', () => {
+  assert.deepEqual(G2G_TABS, SHEET_TABS);
+});
+
+const onsTab = () => [['ONS', 'Date of Post', '', 'Link', 'Links updated'], ['Dew', '20261208', '', '', ''], ['Reilly', '20261215', '', '', '']];
+
+test('planG2gId: the number goes in the row of the date; a tab without the column gets it added at the end', () => {
+  const plan = planG2gId({ table: onsTab(), kind: 'ons', iso: '2026-12-08', value: 'https://www.wikitree.com/g2g/2171234/dew' });
+  assert.equal(plan.ok, true);
+  assert.equal(plan.id, '2171234');
+  assert.equal(plan.rowName, 'Dew');
+  assert.deepEqual(plan.changes.map((c) => [c.cell, c.value]), [['F1', G2G_HEADER], ['F2', 2171234]]);
+  assert.match(plan.notes.join(' '), /no "G2G post" column yet/);
+});
+
+test('planG2gId: an existing column is used; the same number changes nothing; a different one is a replaceable conflict', () => {
+  const table = onsTab().map((r, i) => [...r, i === 0 ? 'G2G post' : i === 1 ? '2171234' : '']);
+  const same = planG2gId({ table, kind: 'ons', iso: '2026-12-08', value: '2171234' });
+  assert.deepEqual(same.changes, []);
+  assert.match(same.notes.join(' '), /nothing changes/);
+  const other = planG2gId({ table, kind: 'ons', iso: '2026-12-08', value: '2199999' });
+  assert.equal(other.conflicts.length, 1);
+  assert.equal(other.conflicts[0].replaceable, true);
+  assert.equal(other.existing, '2171234');
+  const replaced = planG2gId({ table, kind: 'ons', iso: '2026-12-08', value: '2199999', replace: true });
+  assert.deepEqual(replaced.conflicts, []);
+  assert.deepEqual(replaced.changes.map((c) => [c.cell, c.from, c.to]), [['F2', '2171234', '2199999']]);
+  const fresh = planG2gId({ table, kind: 'ons', iso: '2026-12-15', value: '2188888' });
+  assert.deepEqual(fresh.changes.map((c) => [c.cell, c.from]), [['F3', '(blank)']]);
+});
+
+test('planG2gId: a bad number, a wrong weekday, a missing date row, and a missing date column all stop it with a plain reason', () => {
+  const t = onsTab();
+  assert.match(planG2gId({ table: t, kind: 'ons', iso: '2026-12-08', value: 'soon' }).error, /not a G2G post link or number/);
+  assert.match(planG2gId({ table: t, kind: 'ons', iso: '2026-12-09', value: '2171234' }).error, /not a Tuesday/);
+  assert.match(planG2gId({ table: t, kind: 'ons', iso: '2026-12-22', value: '2171234' }).error, /no row for/);
+  assert.match(planG2gId({ table: [['ONS', 'When']], kind: 'ons', iso: '2026-12-08', value: '2171234' }).error, /"Date of Post" was not found/);
+  assert.match(planG2gId({ table: t, kind: 'weddings', iso: '2026-12-08', value: '2171234' }).error, /no G2G post column/);
+});
+
+test('planG2gId works for each showcase\'s own date style (OPS yyyymmdd, Projects m/d/yyyy, Cemeteries "Fri m/d/yyyy")', () => {
+  const ops = [['Study', 'Date of Post'], ['Porto, Norte', '20261209']];
+  assert.equal(planG2gId({ table: ops, kind: 'ops', iso: '2026-12-09', value: '2171234' }).rowName, 'Porto, Norte');
+  const psh = [['Type', 'Project', 'Post Week'], ['Functional', 'Bloggers', '12/3/2026']];
+  assert.equal(planG2gId({ table: psh, kind: 'projects', iso: '2026-12-03', value: '2171234' }).rowName, 'Bloggers');
+  const csh = [['Post date (Fri)', 'Cemetery category name'], ['Fri 12/11/2026', 'Mount Pleasant Cemetery, Toronto, Ontario']];
+  assert.equal(planG2gId({ table: csh, kind: 'cemeteries', iso: '2026-12-11', value: '2171234' }).rowName, 'Mount Pleasant Cemetery, Toronto, Ontario');
 });

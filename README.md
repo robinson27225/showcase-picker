@@ -11,7 +11,7 @@ One page that shows every showcase pool in one place, so the week's four feature
 
 The tabs run in the order of the week: Tuesday, Wednesday, Thursday, Friday. For a pick, press **Choose** on the row, so the
 week's four picks are in one list at the top of the page (with **Copy the list** and **Copy all values** buttons for sharing). A pick that
-is not in a list can be typed in under **Pick one that is not in the list**. Choices are kept in the browser. After unlocking with the code, a
+is not in a list can be typed in under **Pick one that is not in the list**. Choices are kept in the browser. After signing in with WikiTree, a
 **write button** on the pick (for example **Set the Trello due date**) shows exactly what would change and, when you confirm, writes it to the
 sheet or Trello (see "Login, Refresh now, and writing picks"). Press **Copy values** to copy the placeholder values. The page copies the exact placeholder values the Social Scheduler template asks for, one
 labeled line each (for example `CEMETERY`, `N`, and `CATEGORY URL`). **The picker never writes social post text**, only the values. (The separate G2G page below writes the weekly G2G post.)
@@ -20,12 +20,13 @@ labeled line each (for example `CEMETERY`, `N`, and `CATEGORY URL`). **The picke
 Fridays. The row has the day, the subject cell (the tag link, the linked name, and the image), and the standard empty link cells, which
 the Social Scheduler's finished rows replace later. It is table markup for the page, **not post text**. The button is on every tab, in the
 pick box, and in the picks list at the top (**Copy the week's wiki rows**, Tuesday to Friday). A Projects pick with no image file name
-copies with the placeholder image `FIFW-x.png` and a warning. The cells, tag names, image names, and widths are in `js/config.js`
+copies with the placeholder image `FIFW-x.png` and a warning. The last cell's `{{G2GLink|}}` is filled with the showcase's own G2G post number
+(v0.8.5), read from the **G2G post** column of its tab in the schedule sheet; the person who makes the G2G post saves it there with the **G2G post number** box on the G2G page. With no number saved yet, the cell stays empty and the check note says so. The cells, tag names, image names, and widths are in `js/config.js`
 (`WIKI_ROW_CELLS` and `WIKI_ROW`); the Cemeteries tag name, image width, and (lack of) row color were confirmed by Azure.
 
 Plain static files: HTML, CSS, and JavaScript, styled with the WikiTree Developers Style Guide. No server and no build step for
 the page itself, and **no keys or passwords in the page or in this folder**. The live data and the write-back come from a small Google
-Apps Script in your own Google account (`apps-script/`), which holds the code and the Trello key and token in its private settings.
+Apps Script in your own Google account (`apps-script/`), which checks the WikiTree sign-in and holds the Trello key and token in its private settings.
 
 ## Run it
 
@@ -36,18 +37,18 @@ npm run serve        # then open http://localhost:8000
 npm test             # node:test suite (Node 18 or newer)
 npm run bundle       # after changing js/: rebuilds js/app.bundle.js
 npm run script       # after changing js/ or apps-script/handlers.gs: rebuilds apps-script/ShowcasePicker.gs
-node tools/stub-backend.mjs   # a stand-in backend with made-up data, to try unlock, refresh, and writes safely
+node tools/stub-backend.mjs   # a stand-in backend with made-up data, to try sign-in, refresh, and writes safely
 ```
 
 Handy addresses while testing: `?today=2026-12-03` pretends today is that date, `?tab=cemeteries` opens that tab
 (`ons`, `ops`, `projects`, `cemeteries`), and `?backend=http://localhost:8766/exec` points the page at the stand-in backend (only an address on
-this computer is accepted, so a link from someone else cannot send the code anywhere).
+this computer is accepted, so a link from someone else cannot send the sign-in anywhere). With the stand-in, add `&authcode=ok-Robinson-27225` to "sign in" as that WikiTree ID (there is no real WikiTree there).
 
 ## How the data gets there
 
 A static page cannot read private Google Sheets or Trello, and it must not hold credentials. There are two ways the page gets its data.
 
-**Live (the normal way once the backend is set up).** After you type the code, the page asks the Apps Script backend, which reads
+**Live (the normal way once the backend is set up).** After you sign in with WikiTree, the page asks the Apps Script backend, which reads
 the sheets and the board and returns the same data the files below hold. **Refresh now** reads them again. See "Login, Refresh now, and writing picks".
 
 **From files (no backend, or the fallback).** A refresh task writes files and the page reads them:
@@ -184,9 +185,10 @@ replaced with account pages). Each tab is filled in for its own day: it shows it
   members: the title names the study, project, or cemetery, the first sentence says what it is, headings say
   what each section is, and the picture has a description. It adds no facts the leader did not give: the profile count, start date, and
   description are optional, and an empty one leaves its line out.
+- **Steps and progress.** The right side is four numbered steps under a title with a progress bar ("N of 4 steps done", with a link to the first one not done). Tick **Done** on each step as you finish it; ticks are kept in this browser per showcase and post date, and saving the G2G post number ticks step 4. The picker's **G2G posts** button (top right) opens this page on the tab you are looking at.
 - **Preloaded from the picker.** Opened on its own, `g2g.html` fills each showcase from the week's picks made in the Showcase Picker, because
   both pages keep their choices in the same browser. It only sees picks made in the browser it is open in, so a leader on another computer types
-  the facts (or you send them the **Make the G2G post** link). Picks that need a code login to share between computers are not built.
+  the facts (or you send them the **Make the G2G post** link). Picks that need a login to share between computers are not built.
 - **Make the G2G post** (on a chosen pick, and in the picks list) opens the page with the form filled in. Leaders can also open
   `g2g.html?kind=ons` (or `ops`, `projects`, `cemeteries`) and type the facts. The form is kept in the browser.
 - The page needs no code and holds no schedule, so it is safe for any leader to use. The links it carries from the picker are in the web address, nowhere else.
@@ -198,14 +200,21 @@ replaced with account pages). Each tab is filled in for its own day: it shows it
 
 The backend lives in `apps-script/` and its setup steps (about 20 minutes, once) are in `apps-script/README.md`. In short:
 
-- **Login.** A code. One shared code, kept in the script's private settings (`HOST_CODE`). The page asks for it once
-  per tab, keeps it in memory only (never in the browser's storage), and sends it only to the backend. Eight wrong codes lock it for ten minutes.
+- **Login.** **Sign in with WikiTree**, the way the Challenge Kit and the Marathon Kit do it (v0.8.5; it replaced the shared code). WikiTree's own
+  sign-in page sends the browser back with a one-time code, the backend asks WikiTree whose it is, and lets in only a WikiTree ID on its list
+  (`js/team.js`): the WikiTree Team, Azure, and the helpers Azure named (Macklem-13, Wall-7415, Tucker-11084, Craig-4574, Astle-368, Anonymous-4919,
+  and Dodge-4214). The page never sees a password; it keeps only a sign-in token in this browser's storage for up to six hours, and the G2G page
+  shares it. **Sign out** forgets it. To let someone in, add their WikiTree ID to `js/team.js`, run `npm run script`, paste the new
+  `ShowcasePicker.gs` into Apps Script, and deploy a new version.
 - **Refresh now.** Reads the sheets and Trello again (about ten seconds). Without a press, data up to six hours old is reused. The page shows how
   old the live data is. With no backend address in `js/config.js`, the page shows the data file it was given and says live refresh is off.
 - **Writing a pick.** The write button on a pick asks the backend what it would write and shows every cell or card with its old and new
   value. Nothing changes until you press **Write it**, and the write is refused if the sheet or board changed after you looked.
   The four targets (ONS Showcase column A, the Trello due date at 9:00 AM Mountain, the Project Showcase Post Week, and the Cemetery
-  Showcase name and profiles) and the cases where it stops are listed in `apps-script/README.md`.
+  Showcase name and profiles) and the cases where it stops are listed in `apps-script/README.md`. For a cemetery in another region
+  than the week's rotation, the write also replaces that week's Region cell (column B, one formula per row) with the cemetery's region.
+  **Mark them Posted** (on the Cemeteries tab, when a past Friday still says Proposed) writes `Posted` in the Status column for every
+  Friday before today that has a cemetery and says Proposed or nothing, after the same look-and-confirm step.
 
 The Trello key and token are used only inside the script, sent in a header, and are never returned to the page.
 
@@ -213,7 +222,7 @@ The Trello key and token are used only inside the script, sent in a header, and 
 
 Everything in `npm test` passes: the planning rules, the date and serial handling, the Apps Script file run against stand-ins for Sheets,
 Trello, the cache (with Google's 100 KB limit), and the script properties, and the page's side of the call. The page was also tried in a browser
-against a stand-in server running that same script file: wrong code, right code, Refresh now, Lock, a write with its confirmation,
+against a stand-in server running that same script file: a WikiTree ID on the list, one that is not, a kept sign-in, Refresh now, Sign out, a write with its confirmation,
 and the replace-the-other-card case. **Not tested:** a real Google deployment, a real Trello key, or a write to your real sheet or board. The
 first real use is the real test, so try a pick you can undo.
 
@@ -222,14 +231,13 @@ first real use is the real test, so try a pick you can undo.
 The data comes from private Google Sheets and from Abby's schedule, so `data/raw/`, `data/*.json`, and `data/data.js` are in
 `.gitignore` and are never committed. **If the data files are uploaded to the public Apps server, they become public.**
 
-With the backend, they do not need to be uploaded at all: the page works from an empty `data/` and loads everything after the code is typed. So,
+With the backend, they do not need to be uploaded at all: the page works from an empty `data/` and loads everything after you sign in. So,
 with the backend set up, upload only `index.html`, `g2g.html`, `css/showcase.css`, `js/app.bundle.js`, and `js/g2g.bundle.js` to `apps/robinson27225/showcase-picker/`
 on the Apps server by hand, and leave `data/` out. The page then holds no schedule, no names, no keys, and no passwords. Without the
 backend, uploading `data/data.js` makes the schedule public, so decide that first. Do not upload or deploy without Azure's yes. Cache can
 hide a new upload, so hard-refresh.
 
-The backend's Web app address is not a secret, but it is only useful with the code. Share the code with Liza (and Abby and Eowyn) in
-Discord or in person, not in a post or a page.
+The backend's Web app address is not a secret, but it only answers a person signed in with WikiTree whose WikiTree ID is on the list.
 
 ## Placeholder names
 

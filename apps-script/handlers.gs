@@ -4,11 +4,16 @@
 // writeplan) in ShowcasePicker.gs, which is the one file to paste into the Apps Script editor. Do not edit that file.
 //
 // What it does, and only this:
-//   action "ping"     checks the code.
+//   action "login"    the page passes on the one-time code WikiTree gave the browser; this script asks WikiTree who it is, checks the
+//                     WikiTree ID against the list in js/team.js, and gives back a sign-in token (kept six hours).
+//   action "ping"     checks the sign-in.
 //   action "data"     returns the data the page uses, from a cache when it is under CACHE_SECONDS old.
 //   action "refresh"  reads the sheets and Trello again and returns the fresh data.
-//   action "pick"     with confirm false, says exactly what would be written; with confirm true, writes it.
-// Every action needs the code. The code, the Trello key and the Trello token live in Script Properties
+//   action "g2gid"    saves the number of a showcase's G2G post in that showcase's own tab (the G2G page's save box).
+//   action "pick"     with confirm false, says exactly what would be written; with confirm true, writes it. kind "closeout"
+//                     marks the past Fridays of the Cemetery Showcase tab Posted.
+// Every action except "login" needs the token from a login. Anyone can reach this web address, but a request is refused unless WikiTree
+// has confirmed the sign-in and the WikiTree ID is on the list. The Trello key and the Trello token live in Script Properties
 // (Project Settings in the editor), never in this file and never in the page.
 
 var CONFIG = {
@@ -22,8 +27,9 @@ var CONFIG = {
   dueHour: 9,
   cacheSeconds: 21600,
   cacheChunk: 30000,
-  maxFailures: 8,
-  lockoutSeconds: 600,
+  signedInSeconds: 21600, // six hours, the longest Google keeps a cache entry
+  wikiTreeApi: 'https://api.wikitree.com/api.php',
+  wikiTreeAppId: 'ShowcasePicker',
 };
 
 // ------------------------------------------------------------------------------------------------------------ web app
@@ -56,7 +62,7 @@ function jsonOut(obj) {
 function scrub(text) {
   var props = PropertiesService.getScriptProperties();
   var out = String(text);
-  ['TRELLO_KEY', 'TRELLO_TOKEN', 'HOST_CODE'].forEach(function (name) {
+  ['TRELLO_KEY', 'TRELLO_TOKEN'].forEach(function (name) {
     var v = props.getProperty(name);
     if (v) out = out.split(v).join('(hidden)');
   });
@@ -64,7 +70,8 @@ function scrub(text) {
 }
 
 function handle(body) {
-  var denied = checkCode(body.code);
+  if (body.action === 'login') return login(body);
+  var denied = checkSignIn(body.token);
   if (denied) return denied;
   switch (body.action) {
     case 'ping':
@@ -75,34 +82,49 @@ function handle(body) {
       return dataReply(true);
     case 'pick':
       return pick(body);
+    case 'g2gid':
+      return saveG2gId(body);
     default:
       return { ok: false, error: 'Unknown action.' };
   }
 }
 
-// ------------------------------------------------------------------------------------------------------------ the code
+// ------------------------------------------------------------------------------------------------------------ signing in
 
-function safeEqual(a, b) {
-  var x = String(a);
-  var y = String(b);
-  var diff = x.length ^ y.length;
-  for (var i = 0; i < Math.max(x.length, y.length); i++) diff |= (x.charCodeAt(i) || 0) ^ (y.charCodeAt(i) || 0);
-  return diff === 0;
+/** Asks WikiTree (the same call the Tree Apps use) who a one-time sign-in code belongs to. */
+function askWikiTree(params) {
+  var payload = { appId: CONFIG.wikiTreeAppId };
+  Object.keys(params).forEach(function (k) { payload[k] = params[k]; });
+  var res = UrlFetchApp.fetch(CONFIG.wikiTreeApi, { method: 'post', payload: payload, muteHttpExceptions: true });
+  if (res.getResponseCode() !== 200) throw new Error('WikiTree answered ' + res.getResponseCode());
+  return JSON.parse(res.getContentText());
 }
 
-/** Returns a reply to send when the code is missing, wrong, or locked out; null when it is right. */
-function checkCode(code) {
-  var expected = PropertiesService.getScriptProperties().getProperty('HOST_CODE');
-  if (!expected) return { ok: false, error: 'The code has not been set in the script. Add HOST_CODE under Project Settings, Script Properties.' };
-  var cache = CacheService.getScriptCache();
-  var failures = Number(cache.get('failures') || 0);
-  if (failures >= CONFIG.maxFailures) return { ok: false, error: 'Too many wrong codes. Wait ten minutes and try again.', locked: true };
-  if (typeof code === 'string' && code && safeEqual(code, expected)) {
-    if (failures) cache.remove('failures');
-    return null;
+/** The page passes on the code WikiTree gave the browser, and WikiTree itself says whose it is, so a page cannot claim to be someone else. */
+function login(body) {
+  var authcode = String(body.authcode || '');
+  if (!/^[\w.~%+\/=-]{4,500}$/.test(authcode)) return { ok: false, error: 'The WikiTree sign-in did not work. Please try again.', loginFailed: true };
+  var answer;
+  try {
+    answer = askWikiTree({ action: 'clientLogin', authcode: authcode }).clientLogin || {};
+  } catch (err) {
+    return { ok: false, error: 'WikiTree did not answer. Please try signing in again in a minute.', loginFailed: true };
   }
-  cache.put('failures', String(failures + 1), CONFIG.lockoutSeconds);
-  return { ok: false, error: 'That code was not right.', badCode: true };
+  if (!/^success$/i.test(String(answer.result)) || !answer.username) return { ok: false, error: 'The WikiTree sign-in did not work. Please try again.', loginFailed: true };
+  var id = String(answer.username);
+  if (!onTeamList(id)) {
+    return { ok: false, notTeam: true, error: 'You are signed in to WikiTree as ' + id + ', which is not on the Showcase Picker\'s list. If you are on the WikiTree Team or help with the showcases, ask Azure Robinson (Robinson-27225) to add you.' };
+  }
+  var token = Utilities.getUuid() + Utilities.getUuid();
+  CacheService.getScriptCache().put('in:' + token, id, CONFIG.signedInSeconds);
+  return { ok: true, token: token, id: id };
+}
+
+/** Returns a reply to send when the token is missing, unknown, expired, or its WikiTree ID has left the list; null when it is fine. */
+function checkSignIn(token) {
+  var id = /^[\w-]{20,100}$/.test(String(token || '')) ? CacheService.getScriptCache().get('in:' + token) : null;
+  if (!id || !onTeamList(id)) return { ok: false, error: 'Please sign in with WikiTree again.', signedOut: true };
+  return null;
 }
 
 // ------------------------------------------------------------------------------------------------------------ the data
@@ -302,7 +324,8 @@ function planPick(body) {
   var iso = String(body.date || '');
   var book = SpreadsheetApp.openById(CONFIG.scheduleSheetId);
   if (kind === 'ons') return planOns({ table: tab(book, 'ONS Showcase'), iso: iso, name: body.name, profileSurnames: profileSurnames(book) });
-  if (kind === 'cemeteries') return planCemetery({ table: tab(book, 'Cemetery Showcase'), iso: iso, name: body.name, profiles: body.profiles });
+  if (kind === 'cemeteries') return planCemetery({ table: tab(book, 'Cemetery Showcase'), iso: iso, name: body.name, profiles: body.profiles, region: body.region });
+  if (kind === 'closeout') return planPastWeeks({ table: tab(book, 'Cemetery Showcase'), todayISO: Utilities.formatDate(new Date(), CONFIG.timezone, 'yyyy-MM-dd') });
   if (kind === 'projects') return planProject({ table: tab(book, 'Project Showcase'), iso: iso, name: body.name });
   if (kind === 'ops') {
     var trello = readTrello(new Date().toISOString());
@@ -352,6 +375,27 @@ function pick(body) {
   return reply;
 }
 
+/**
+ * Saves a G2G post number in the showcase's own tab. One step (no separate confirmation): the person pressed Save on purpose.
+ * A different number already there is not replaced unless the page asks again with replace true (needsReplace says so).
+ */
+function saveG2gId(body) {
+  var spec = G2G_TABS[body.kind];
+  if (!spec) return { ok: false, error: 'There is no G2G post column for that showcase.' };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var book = SpreadsheetApp.openById(CONFIG.scheduleSheetId);
+    var plan = planG2gId({ table: tab(book, spec.tab), kind: body.kind, iso: String(body.date || ''), value: body.value, replace: body.replace === true });
+    if (!plan.ok) return { ok: false, error: plan.error };
+    if (plan.conflicts.length) return { ok: false, needsReplace: true, existing: plan.existing, id: plan.id, error: plan.conflicts[0].message };
+    var applied = plan.changes.map(applyChange);
+    return { ok: true, id: plan.id, tab: plan.tab, rowName: plan.rowName, unchanged: plan.changes.length === 0, applied: applied, notes: plan.notes };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function describeChange(change) {
   return { label: change.label, from: change.from, to: change.to };
 }
@@ -365,16 +409,23 @@ function describeChange(change) {
  */
 function checkSetup() {
   var props = PropertiesService.getScriptProperties();
-  ['HOST_CODE', 'TRELLO_KEY', 'TRELLO_TOKEN'].forEach(function (name) {
+  ['TRELLO_KEY', 'TRELLO_TOKEN'].forEach(function (name) {
     Logger.log(name + ': ' + (props.getProperty(name) ? 'set' : 'MISSING (add it under Project Settings, Script Properties)'));
   });
+  var listed = Object.keys(WIKITREE_TEAM).length + Object.keys(SHOWCASE_HELPERS).length;
+  Logger.log('Sign-in list (js/team.js): ' + listed + ' WikiTree IDs');
+  try {
+    Logger.log('WikiTree answers this script: ' + (askWikiTree({ action: 'clientLogin', authcode: 'test' }).clientLogin ? 'yes' : 'no'));
+  } catch (err) {
+    Logger.log('WikiTree answers this script: NO (' + scrub(err && err.message ? err.message : String(err)) + ')');
+  }
   var look = function (book, label, names) {
     names.forEach(function (name) {
       var sheet = book.getSheetByName(name);
       Logger.log(label + ' tab "' + name + '": ' + (sheet ? sheet.getLastRow() + ' rows' : 'NOT FOUND'));
     });
   };
-  look(SpreadsheetApp.openById(CONFIG.scheduleSheetId), 'Social Media Post Schedule', ['Project Showcase', 'Upcoming', 'ONS Profiles', 'ONS Showcase', 'Cemetery Showcase', 'Cemetery Candidates']);
+  look(SpreadsheetApp.openById(CONFIG.scheduleSheetId), 'Social Media Post Schedule', ['Project Showcase', 'Upcoming', 'ONS Profiles', 'ONS Showcase', 'OPS Showcase', 'Cemetery Showcase', 'Cemetery Candidates']);
   look(SpreadsheetApp.openById(CONFIG.abbySheetId), "Abby's schedule", [CONFIG.abbyTab]);
   try {
     var lists = trelloGet('/boards/' + CONFIG.trelloBoard + '/lists', { filter: 'open', fields: 'name' });

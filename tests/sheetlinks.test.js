@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fetchSheetRow, findSheetRow } from '../js/sheetlinks.js';
-import { parseCsv } from '../js/wtplus.js';
+import { parseCsv } from '../js/csv.js';
 
 const CSH = [
   '"Post date (Fri)","Region","Cemetery category name","Category link","Profiles","Notes","Facebook link","X link","Mastodon link","Bluesky link","LinkedIn link","Instagram link","Threads link","TikTok link","Reddit link","YouTube link","Links updated"',
@@ -104,4 +104,12 @@ test('findJoinLinks: another tab (what Google sends for a missing one) is refuse
   assert.ok(urls[0].includes('sheet=G2G%20Join%20Posts'));
   const bad = await fetchJoinLinks(async () => { throw new Error('offline'); });
   assert.equal(bad.ok, false);
+});
+
+test('findSheetRow reads the showcase\'s own G2G post number from the "G2G post" column, as a bare number', () => {
+  const ons = 'ONS,Date of Post,G2G post\nDew,20261208,https://www.wikitree.com/g2g/2171234/dew\nReilly,20261215,"2,171,235"\nRosling,20261222,';
+  assert.equal(findSheetRow('ons', ons, '2026-12-08').g2g, '2171234');
+  assert.equal(findSheetRow('ons', ons, '2026-12-15').g2g, '2171235');
+  assert.equal(findSheetRow('ons', ons, '2026-12-22').g2g, '');
+  assert.equal(findSheetRow('ons', 'ONS,Date of Post\nDew,20261208', '2026-12-08').g2g, '', 'a tab without the column has none');
 });

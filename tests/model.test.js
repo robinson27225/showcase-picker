@@ -199,3 +199,18 @@ test('placesNamedIn: a study matches when its name, or the part before the comma
   assert.deepEqual(named({ theme: 'Missing and Mysterious Ancestors, feat. Agatha Christie', sponsor: '', qotw: '' }), []);
   assert.deepEqual(named(null), []);
 });
+
+import { cemeteryDates } from '../js/model.js';
+
+test('cemeteryDates: when a cemetery was the showcase and when it is next, from the schedule rows that name it', () => {
+  const schedule = [
+    { date: '2026-12-11', name: 'Mount Pleasant Cemetery, Toronto, Ontario' },
+    { date: '2026-12-18', name: 'Pioneer Cemetery, Mason County, West Virginia' },
+    { date: '2027-06-11', name: 'mount pleasant cemetery, toronto, ontario' },
+    { date: '2026-12-25', name: '' },
+  ];
+  assert.deepEqual(cemeteryDates('Mount Pleasant Cemetery, Toronto, Ontario', schedule, '2026-12-17'), { last: '2026-12-11', next: '2027-06-11' });
+  assert.deepEqual(cemeteryDates('Pioneer Cemetery, Mason County, West Virginia', schedule, '2026-12-17'), { last: null, next: '2026-12-18' });
+  assert.deepEqual(cemeteryDates('Pioneer Cemetery, Mason County, West Virginia', schedule, '2026-12-18'), { last: '2026-12-18', next: null });
+  assert.deepEqual(cemeteryDates('Somewhere Else', schedule, '2026-12-17'), { last: null, next: null });
+});
