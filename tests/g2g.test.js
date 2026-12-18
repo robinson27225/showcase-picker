@@ -312,3 +312,18 @@ test('a study with no coordinator asks for one; a named leader replaces the requ
   assert.match(led.body, /This study is led by \[Tilley-856\]/);
   assert.doesNotMatch(led.body, /WikiTree-(95|121)/);
 });
+
+test('Join post: the sheet link is used; a typed one wins; with no sheet link the built-in one is used and the page says so', () => {
+  const sheet = { ok: true, links: { ons: 'https://www.wikitree.com/g2g/2222222' }, bad: { ops: 'soon' } };
+  const ons = g2gPost('ons', { name: 'Peasley' }, sheet);
+  assert.match(ons.body, /\[project join post\]\(https:\/\/www\.wikitree\.com\/g2g\/2222222\)/);
+  assert.ok(ons.notes.some((n) => n.includes('G2G Join Posts') && n.includes('2222222')));
+  assert.match(g2gPost('ons', { name: 'Peasley', join: 'https://www.wikitree.com/g2g/4444444' }, sheet).body, /g2g\/4444444/);
+  const ops = g2gPost('ops', { name: 'Raton, New Mexico' }, sheet);
+  assert.match(ops.body, /g2g\/1686589/);
+  assert.ok(ops.notes.some((n) => n.includes('"soon"') && n.includes('built-in')));
+  const csh = g2gPost('cemeteries', { name: 'Fairmont Cemetery, Raton, New Mexico' }, { ok: false, error: 'the page could not read the schedule sheet' });
+  assert.match(csh.body, /g2g\/1966915/);
+  assert.ok(csh.notes.some((n) => n.startsWith('The page could not read') && n.includes('built-in')));
+  assert.ok(g2gPost('ons', { name: 'Peasley' }, null).notes.some((n) => n.includes('still being read')));
+});

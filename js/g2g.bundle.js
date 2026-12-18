@@ -7,8 +7,8 @@
 // Placeholder names come from the templates in the Social Scheduler (src/templates.ts) and, for the Cemetery
 // Showcase, from the "Fill from sheet" plan (CEMETERY, N, CATEGORY URL). If a template is renamed there, rename it here.
 
-const VERSION = '0.8.2';
-const RELEASED = '2026-12-12';
+const VERSION = '0.8.3';
+const RELEASED = '2026-12-16';
 
 // The web address of the deployed Apps Script backend (ends in /exec). Leave it empty to switch live refresh and saving picks off: the page then
 // shows the data in data/data.js. It is an address, not a secret.
@@ -714,7 +714,30 @@ const tagify = (s) => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').to
  *   name, display (projects), profiles, started (ons), about, link, image, imageAlt, join, tags, social: { x, mastodon, ... }
  * Returns { ok, title, titleLength, profileField, tags, body, image: { url, alt }, notes }.
  */
-function g2gPost(kind, fields = {}) {
+/**
+ * The join post a One Name Study, One Place Study, or Cemetery post ends with: the one on the schedule sheet, or else the one
+ * built into the page, with a note saying to check it. sheetJoins is what the sheet reader returned (null while it is reading).
+ */
+function standardJoin(kind, spec, sheetJoins, notes) {
+  if (sheetJoins === undefined) return spec.joinUrl;
+  if (sheetJoins === null) {
+    notes.push('The join post link is still being read from the schedule sheet. Wait a moment before copying the post.');
+    return spec.joinUrl;
+  }
+  const url = sheetJoins.ok && sheetJoins.links[kind];
+  if (url) {
+    notes.push(`Join post link, from the G2G Join Posts tab of the schedule sheet: ${url}`);
+    return url;
+  }
+  const label = kind === 'cemeteries' ? 'CSH' : kind.toUpperCase();
+  const why = !sheetJoins.ok ? `${sheetJoins.error.charAt(0).toUpperCase()}${sheetJoins.error.slice(1)}`
+    : sheetJoins.bad[kind] ? `"${sheetJoins.bad[kind]}" in the ${label} row of the G2G Join Posts tab is not a G2G post link`
+      : `The G2G Join Posts tab has no link in an ${label} row`;
+  notes.push(`${why}, so the built-in join post was used (${spec.joinUrl}). Check that it is still the current one.`);
+  return spec.joinUrl;
+}
+
+function g2gPost(kind, fields = {}, sheetJoins) {
   const spec = SHOWCASES[kind];
   const notes = [];
   if (!spec) return { ok: false, notes: [`Unknown showcase: ${kind}.`] };
@@ -801,8 +824,9 @@ function g2gPost(kind, fields = {}) {
   }
   if (kind !== 'projects') {
     const join = clean(fields.join);
-    slots.joinUrl = join && isUrl(join) ? join.replace(/\(/g, '%28').replace(/\)/g, '%29') : spec.joinUrl;
-    if (join && !isUrl(join)) notes.push('The join post link is not a web address, so the standard one was used.');
+    const typed = join && isUrl(join) ? join.replace(/\(/g, '%28').replace(/\)/g, '%29') : '';
+    if (join && !typed) notes.push('The join post link is not a web address, so it was left out.');
+    slots.joinUrl = typed || standardJoin(kind, spec, sheetJoins, notes);
   }
   slots.aboutLine = clean(fields.about);
 
@@ -1439,8 +1463,53 @@ const EXTRA_HEADERS = {
   projects: { 'Alt text': 'imageAlt', 'Join line': 'joinLine', 'G2G tag': 'tags' },
 };
 
+/** The tab holding the join post link each showcase's G2G post ends with. Projects have their own on the Project Showcase tab. */
+const JOIN_TAB = 'G2G Join Posts';
+const JOIN_ROWS = { ons: 'ons', ops: 'ops', csh: 'cemeteries', cemeteries: 'cemeteries', cemetery: 'cemeteries' };
+
 const isLink = (s) => /^https?:\/\/\S+$/i.test(String(s || '').trim());
 const norm = (s) => String(s || '').trim().toLowerCase();
+
+const csvUrl = (tab) => `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent(tab)}`;
+
+/** A G2G post typed as its link or as its number alone, as the standard address; '' for anything else. */
+function g2gLink(value) {
+  const m = String(value || '').trim().match(/^(?:(?:https?:\/\/)?(?:www\.)?wikitree\.com\/g2g\/)?(\d{3,})(?:[/?#]\S*)?$/i);
+  return m ? `https://www.wikitree.com/g2g/${m[1]}` : '';
+}
+
+/**
+ * Reads the join post links from the tab's CSV text. Returns { ok, links, bad } by showcase (bad holds a cell that is not a G2G
+ * post), or { ok: false, error }. A missing tab comes back from Google as the first tab, so the headers are checked first.
+ */
+function findJoinLinks(csvText) {
+  const rows = parseCsv(csvText, ',');
+  const header = (rows[0] || []).map(norm);
+  const kindAt = header.indexOf('showcase');
+  const linkAt = header.indexOf('join post link');
+  if (kindAt < 0 || linkAt < 0) return { ok: false, error: `the sheet has no "${JOIN_TAB}" tab with "Showcase" and "Join post link" columns` };
+  const links = {};
+  const bad = {};
+  for (const row of rows.slice(1)) {
+    const kind = JOIN_ROWS[norm(row[kindAt])];
+    const value = String(row[linkAt] || '').trim();
+    if (!kind || !value) continue;
+    if (g2gLink(value)) links[kind] = g2gLink(value);
+    else bad[kind] = value;
+  }
+  return { ok: true, links, bad };
+}
+
+/** Reads the join post tab. Always resolves. */
+async function fetchJoinLinks(fetchFn = (...args) => fetch(...args)) {
+  try {
+    const res = await fetchFn(csvUrl(JOIN_TAB));
+    if (!res.ok) throw new Error('not ok');
+    return findJoinLinks(await res.text());
+  } catch {
+    return { ok: false, error: 'the page could not read the schedule sheet' };
+  }
+}
 
 /**
  * Finds the row for a date in a tab's CSV text.
@@ -1486,7 +1555,7 @@ async function fetchSheetRow(kind, iso, fetchFn = (...args) => fetch(...args)) {
   const spec = SHEET_TABS[kind];
   if (!spec) return { ok: false, error: 'This showcase has no tab in the sheet.' };
   try {
-    const res = await fetchFn(`https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent(spec.tab)}`);
+    const res = await fetchFn(csvUrl(spec.tab));
     if (!res.ok) throw new Error('not ok');
     return findSheetRow(kind, await res.text(), iso);
   } catch {
@@ -1902,11 +1971,12 @@ async function runLeaderLookup(kind, name, v, study) {
   return ' No coordinator was found, so the post asks for one.';
 }
 
+let sheetJoins = null; // the join post links from the sheet; null while they are being read
 let current = null; // the post last drawn, so the Copy buttons copy exactly what is on screen
 
 function renderOut() {
   const kind = state.tab;
-  const post = g2gPost(kind, state.values[kind]);
+  const post = g2gPost(kind, state.values[kind], sheetJoins);
   current = post;
   const out = $('#Out');
   const hasName = Boolean((state.values[kind].name || '').trim());
@@ -1972,6 +2042,7 @@ function init() {
   document.addEventListener('click', onClick);
   renderAll();
   loadSheet(state.tab); // the day's links (and name) from the sheet, once when the page opens
+  fetchJoinLinks().then((r) => { sheetJoins = r; renderOut(); });
 }
 
 init();

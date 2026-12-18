@@ -4,6 +4,9 @@ Versions are `0.x` while the page is being tried out. The current version is sho
 `VERSION` and `RELEASED` in `js/config.js`, `version` in `package.json`, and add an entry here (a test checks they agree).
 Documentation-only changes (README) don't get a new version.
 
+## 0.8.3 (2026-12-16)
+- **Join post links come from the schedule sheet.** The new **G2G Join Posts** tab holds the G2G join post for the One Name Study, One Place Study, and Cemetery posts, so a new one can be pasted there with no change to the page. A link or the post number alone both work. If the tab cannot be read, the built-in link is used and the page says to check it. Projects still use the Join line column of the Project Showcase tab.
+
 ## 0.8.2 (2026-12-12)
 Look up fixes on the G2G page:
 - **Big surnames work.** Above 5,000 profiles the earliest birth year and birthplaces were left empty (Reilly has about 6,800). The limit is now 30,000.

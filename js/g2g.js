@@ -136,7 +136,30 @@ export const tagify = (s) => String(s || '').normalize('NFD').replace(/\p{M}/gu,
  *   name, display (projects), profiles, started (ons), about, link, image, imageAlt, join, tags, social: { x, mastodon, ... }
  * Returns { ok, title, titleLength, profileField, tags, body, image: { url, alt }, notes }.
  */
-export function g2gPost(kind, fields = {}) {
+/**
+ * The join post a One Name Study, One Place Study, or Cemetery post ends with: the one on the schedule sheet, or else the one
+ * built into the page, with a note saying to check it. sheetJoins is what the sheet reader returned (null while it is reading).
+ */
+function standardJoin(kind, spec, sheetJoins, notes) {
+  if (sheetJoins === undefined) return spec.joinUrl;
+  if (sheetJoins === null) {
+    notes.push('The join post link is still being read from the schedule sheet. Wait a moment before copying the post.');
+    return spec.joinUrl;
+  }
+  const url = sheetJoins.ok && sheetJoins.links[kind];
+  if (url) {
+    notes.push(`Join post link, from the G2G Join Posts tab of the schedule sheet: ${url}`);
+    return url;
+  }
+  const label = kind === 'cemeteries' ? 'CSH' : kind.toUpperCase();
+  const why = !sheetJoins.ok ? `${sheetJoins.error.charAt(0).toUpperCase()}${sheetJoins.error.slice(1)}`
+    : sheetJoins.bad[kind] ? `"${sheetJoins.bad[kind]}" in the ${label} row of the G2G Join Posts tab is not a G2G post link`
+      : `The G2G Join Posts tab has no link in an ${label} row`;
+  notes.push(`${why}, so the built-in join post was used (${spec.joinUrl}). Check that it is still the current one.`);
+  return spec.joinUrl;
+}
+
+export function g2gPost(kind, fields = {}, sheetJoins) {
   const spec = SHOWCASES[kind];
   const notes = [];
   if (!spec) return { ok: false, notes: [`Unknown showcase: ${kind}.`] };
@@ -223,8 +246,9 @@ export function g2gPost(kind, fields = {}) {
   }
   if (kind !== 'projects') {
     const join = clean(fields.join);
-    slots.joinUrl = join && isUrl(join) ? join.replace(/\(/g, '%28').replace(/\)/g, '%29') : spec.joinUrl;
-    if (join && !isUrl(join)) notes.push('The join post link is not a web address, so the standard one was used.');
+    const typed = join && isUrl(join) ? join.replace(/\(/g, '%28').replace(/\)/g, '%29') : '';
+    if (join && !typed) notes.push('The join post link is not a web address, so it was left out.');
+    slots.joinUrl = typed || standardJoin(kind, spec, sheetJoins, notes);
   }
   slots.aboutLine = clean(fields.about);
 

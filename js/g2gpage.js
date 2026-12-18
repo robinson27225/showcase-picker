@@ -8,7 +8,7 @@ import { toHtml, toPlain, toElements } from './richtext.js';
 import { SHOWCASES, SOCIAL } from './g2gtemplates.js';
 import { applyPicks, g2gPost, pageFromUrl, tagify } from './g2g.js';
 import { locationTag, lookupCategory, lookupCategorySurnames, lookupCemeteryPlaces, lookupCoordinators, lookupFacts, lookupStudyPlaces, lookupStudyStart } from './wtplus.js';
-import { fetchSheetRow } from './sheetlinks.js';
+import { fetchJoinLinks, fetchSheetRow } from './sheetlinks.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -412,11 +412,12 @@ async function runLeaderLookup(kind, name, v, study) {
   return ' No coordinator was found, so the post asks for one.';
 }
 
+let sheetJoins = null; // the join post links from the sheet; null while they are being read
 let current = null; // the post last drawn, so the Copy buttons copy exactly what is on screen
 
 function renderOut() {
   const kind = state.tab;
-  const post = g2gPost(kind, state.values[kind]);
+  const post = g2gPost(kind, state.values[kind], sheetJoins);
   current = post;
   const out = $('#Out');
   const hasName = Boolean((state.values[kind].name || '').trim());
@@ -482,6 +483,7 @@ function init() {
   document.addEventListener('click', onClick);
   renderAll();
   loadSheet(state.tab); // the day's links (and name) from the sheet, once when the page opens
+  fetchJoinLinks().then((r) => { sheetJoins = r; renderOut(); });
 }
 
 init();
