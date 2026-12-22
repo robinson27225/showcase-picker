@@ -9,8 +9,8 @@
 
 import { formatDate, normalizeDate, weekdayOf } from './dates.js';
 import { clean, nameKey, regionName, spaced, underscored } from './build.js';
-import { WEEKDAYS } from './config.js';
-import { G2G_HEADER, G2G_TABS, g2gId } from './g2gid.js';
+import { ROTATION, WEEKDAYS } from './config.js';
+import { G2G_HEADER, G2G_STATUS_HEADER, G2G_TABS, g2gId } from './g2gid.js';
 
 const fail = (error) => ({ ok: false, error, changes: [], conflicts: [], notes: [] });
 
@@ -77,12 +77,17 @@ function rowForDate(table, col, iso, tab) {
   return { row: hits[0] };
 }
 
+// A typed name is written into a sheet cell, where a leading = + - or @ would make it a formula instead of text.
+const looksLikeFormula = (text) => /^[=+\-@]/.test(text);
+const FORMULA_ERROR = 'A name cannot start with =, +, -, or @, because the sheet would read it as a formula.';
+
 /** ONS Showcase: column A of the row whose date (column B) is the Tuesday. The sheet spells a surname with underscores. */
 export function planOns({ table, iso, name, profileSurnames = null }) {
   const bad = checkDate('ons', iso);
   if (bad) return fail(bad);
   const surname = underscored(name);
   if (!surname) return fail('Type the surname first.');
+  if (looksLikeFormula(surname)) return fail(FORMULA_ERROR);
   const { idx, error } = columns(table, { surname: 'ONS', date: 'Date of Post' });
   if (error) return fail(error);
   const hit = rowForDate(table, idx.date, iso, 'The ONS Showcase tab');
@@ -111,6 +116,7 @@ export function planCemetery({ table, iso, name, profiles, region }) {
   if (bad) return fail(bad);
   const cemetery = clean(name);
   if (!cemetery) return fail('Type the cemetery category name first.');
+  if (looksLikeFormula(cemetery)) return fail(FORMULA_ERROR);
   const { idx, error } = columns(table, { date: 'Post date (Fri)', name: 'Cemetery category name', profiles: 'Profiles' });
   if (error) return fail(error);
   const hit = rowForDate(table, idx.date, iso, 'The Cemetery Showcase tab');
@@ -130,7 +136,10 @@ export function planCemetery({ table, iso, name, profiles, region }) {
       from: oldCount, to: count == null ? '(blank)' : count.toLocaleString('en-US'), value: count == null ? '' : count,
     });
   }
-  const wanted = regionName(region);
+  // The region goes into a sheet cell too, so only a region of the rotation is accepted, spelled the rotation's way.
+  const asked = regionName(region);
+  const wanted = asked ? ROTATION.find((r) => nameKey(r) === nameKey(asked)) : '';
+  if (asked && !wanted) return fail(`"${asked}" is not one of the cemetery regions, so nothing was written.`);
   const regionAt = (table[0] || []).map((h) => clean(h).toLowerCase()).indexOf('region (rotation)');
   const oldRegion = regionAt >= 0 ? clean(row[regionAt]) : '';
   const notes = ['The category link, Theme match, Status and Notes are not changed.'];
@@ -272,7 +281,7 @@ export function planG2gId({ table, kind, iso, value, replace = false }) {
   let at = headers.indexOf(G2G_HEADER.toLowerCase());
   const changes = [];
   const notes = [];
-  const base = { id, rowName, tab: spec.tab, existing: '' };
+  const base = { id, rowName, tab: spec.tab, existing: '', numberChanged: false };
   if (at < 0) {
     at = headers.length;
     changes.push({ type: 'sheet', sheet: spec.tab, cell: `${colLetter(at)}1`, label: `${spec.tab}: new column "${G2G_HEADER}"`, from: '(none)', to: G2G_HEADER, value: G2G_HEADER });
@@ -280,13 +289,34 @@ export function planG2gId({ table, kind, iso, value, replace = false }) {
   }
   const old = clean(table[hit.row][at]);
   base.existing = g2gId(old) || old; // a number a sheet showed with commas is reported without them
+  // Once a row has its G2G post, its Status is Posted (only the Cemetery Showcase tab has one). A status Azure typed
+  // (for example Skipped) is left as it is.
+  let statusChange = null;
+  const statusAt = G2G_STATUS_HEADER[kind] ? headers.indexOf(G2G_STATUS_HEADER[kind].toLowerCase()) : -1;
+  if (statusAt >= 0) {
+    const status = clean(table[hit.row][statusAt]);
+    if (!status || /^proposed$/i.test(status)) {
+      statusChange = { type: 'sheet', sheet: spec.tab, cell: `${colLetter(statusAt)}${hit.row + 1}`, label: `${spec.tab}, ${formatDate(iso)}: status`, from: status || '(blank)', to: 'Posted', value: 'Posted' };
+    } else if (!/^posted$/i.test(status)) {
+      notes.push(`The status says "${status}", so it is left as typed.`);
+    }
+  }
+  const finish = (conflicts) => {
+    if (statusChange) {
+      changes.push(statusChange);
+      notes.push(`The status becomes Posted, since the post has its G2G number.`);
+    }
+    return { ok: true, error: '', changes, conflicts, notes, statusPosted: Boolean(statusChange), ...base };
+  };
   if (old && g2gId(old) === id) {
-    notes.push(`${formatDate(iso)} already has G2G post ${id}, so nothing changes.`);
-    return { ok: true, error: '', changes, conflicts: [], notes, ...base };
+    if (!statusChange) notes.push(`${formatDate(iso)} already has G2G post ${id}, so nothing changes.`);
+    else notes.push(`${formatDate(iso)} already has G2G post ${id}.`);
+    return finish([]);
   }
   const conflicts = old && !replace ? [{ replaceable: true, message: `${spec.tab} already has "${base.existing}" as the G2G post for ${formatDate(iso)}${rowName ? ` (${rowName})` : ''}. Replace it with ${id}?` }] : [];
   changes.push({ type: 'sheet', sheet: spec.tab, cell: `${colLetter(at)}${hit.row + 1}`, label: `${spec.tab}, ${formatDate(iso)}: G2G post`, from: old || '(blank)', to: id, value: Number(id) });
-  return { ok: true, error: '', changes, conflicts, notes, ...base };
+  base.numberChanged = true;
+  return finish(conflicts);
 }
 
 /** A fingerprint of a plan's changes, so a write can be refused when the sheet changed after the confirmation was shown. */

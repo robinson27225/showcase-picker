@@ -291,7 +291,7 @@ function onsBanner() {
   const target = state.target.ons;
   const due = onsRows().filter((s) => s.dates.includes(target));
   if (!due.length) return `<div class="box"><h3>Scheduled for ${esc(formatDate(target))}</h3><p>No surname has this date yet. Pick one from the list below.</p></div>`;
-  return `<div class="box green"><h3>Scheduled for ${esc(formatDate(target))}</h3>${due.map((s) => `<p><b>${esc(s.surname)}</b>, ${fmtNum(s.profiles)} profiles ${bannerButtons('ons', s.surname)}</p>`).join('')}</div>`;
+  return `<div class="box green"><h3>Scheduled for ${esc(formatDate(target))}</h3>${due.map((s) => `<p><b>${esc(s.surname)}</b>${s.profiles == null ? '' : `, ${fmtNum(s.profiles)} profiles`} ${bannerButtons('ons', s.surname)}</p>`).join('')}</div>`;
 }
 
 function onsControls() {
@@ -469,7 +469,7 @@ function cemeteriesBanner() {
   const region = cemeteryRegion();
   const row = scheduleFor(d.schedule, target);
   const proposed = row && row.name
-    ? `<p>On the sheet for ${esc(formatDate(target))}: <b>${esc(row.name)}</b>, ${fmtNum(row.profiles)} profiles${row.status ? ` (${esc(row.status)})` : ''} ${bannerButtons('cemeteries', row.name)}</p>`
+    ? `<p>On the sheet for ${esc(formatDate(target))}: <b>${esc(row.name)}</b>${row.profiles == null ? '' : `, ${fmtNum(row.profiles)} profiles`}${row.status ? ` (${esc(row.status)})` : ''} ${bannerButtons('cemeteries', row.name)}</p>`
     : `<p>Nothing is on the sheet yet for ${esc(formatDate(target))}.</p>`;
   const regionBox = `<div class="box${row && row.name ? '' : ' green'}"><h3>Region of the week: ${esc(region || 'not known')}</h3>${proposed}
     <p class="sp-muted">A cemetery qualifies with at least ${CEMETERY_RULES.minProfiles} profiles and no spot on the schedule within ${CEMETERY_RULES.noRepeatMonths} months of this date, before or after. If the theme or sponsor below suggests a cemetery or type, use it even if it breaks the rotation, and note it on the sheet.</p></div>`;
@@ -710,20 +710,25 @@ function itemForChoice(kind, c) {
   return lookup(kind, c.id);
 }
 
-// The number of each showcase's own G2G post, saved in its tab of the schedule sheet by the G2G page's save box. It is read when a
-// wiki row is copied (and once ahead of time, so the copy does not wait on the sheet). Cached for a short while per showcase date.
-const G2G_FRESH_MS = 30000;
-const g2gSeen = {};
+// The wiki row takes each showcase's post links and the number of its own G2G post from its tab of the schedule sheet (the Social
+// Scheduler writes the links there, and the G2G page's save box writes the number). It is read when a wiki row is copied (and once
+// ahead of time, so the copy does not wait on the sheet). Cached for a short while per showcase date.
+const SHEET_FRESH_MS = 30000;
+const sheetSeen = {};
 
-/** The G2G post number for a showcase date: the number, '' when the sheet has none yet, or null when the sheet could not be read. */
-async function g2gIdFor(kind, iso) {
+/** { g2g, links, sheetName } for a showcase date. g2g is the number, '' when the sheet has none yet, or null when it could not be read. */
+async function sheetPartsFor(kind, iso) {
   const key = `${kind}|${iso}`;
-  const seen = g2gSeen[key];
-  if (seen && Date.now() - seen.at < G2G_FRESH_MS) return seen.id;
+  const seen = sheetSeen[key];
+  if (seen && Date.now() - seen.at < SHEET_FRESH_MS) return seen.parts;
   const r = await fetchSheetRow(kind, iso);
-  const id = r.ok ? (r.found ? r.g2g : '') : null;
-  g2gSeen[key] = { id, at: Date.now() };
-  return id;
+  const parts = {
+    g2g: r.ok ? (r.found ? r.g2g : '') : null,
+    links: r.ok && r.found ? { ...r.links, ...(r.tiktok ? { tiktok: r.tiktok } : {}) } : {},
+    sheetName: r.ok && r.found ? r.name : '',
+  };
+  sheetSeen[key] = { parts, at: Date.now() };
+  return parts;
 }
 
 /** Copies the wiki table row for one pick and keeps any warnings on the tab so they can be read after the toast is gone. */
@@ -733,7 +738,8 @@ async function copyWikiRow(kind, item) {
     return;
   }
   const iso = state.target[kind];
-  const row = wikiRow(kind, item, iso, await g2gIdFor(kind, iso));
+  const { g2g, links, sheetName } = await sheetPartsFor(kind, iso);
+  const row = wikiRow(kind, item, iso, g2g, links, sheetName);
   state.wikiNote[kind] = row.warnings;
   $(`#Banner-${kind}`).innerHTML = bannerHtml(kind);
   const ok = await copyText(row.text);
@@ -840,10 +846,10 @@ async function copyPicks(what) {
 async function copyWeekRows(rows) {
   const entries = [];
   const missing = [];
-  const ids = await Promise.all(rows.map((r) => g2gIdFor(r.kind, r.iso)));
+  const parts = await Promise.all(rows.map((r) => sheetPartsFor(r.kind, r.iso)));
   for (const [i, r] of rows.entries()) {
     const item = itemForChoice(r.kind, r.choice);
-    if (item) entries.push({ kind: r.kind, iso: r.iso, item, g2g: ids[i] });
+    if (item) entries.push({ kind: r.kind, iso: r.iso, item, ...parts[i] });
     else missing.push(r.choice.title);
   }
   const out = wikiRows(entries);
@@ -1246,7 +1252,7 @@ async function start() {
   document.addEventListener('keydown', onTabKeys);
   const wanted = params.get('tab');
   if (TABS.includes(wanted)) selectTab(wanted);
-  TABS.forEach((k) => g2gIdFor(k, state.target[k])); // read the G2G post numbers ahead of the first Copy wiki row
+  TABS.forEach((k) => sheetPartsFor(k, state.target[k])); // read the links and G2G numbers ahead of the first Copy wiki row
   resumeSignIn(); // finish a WikiTree sign-in the browser just came back from, or use the one kept from before
 }
 

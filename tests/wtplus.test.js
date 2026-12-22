@@ -125,9 +125,9 @@ test('lookupCoordinators asks for the upper-case surname page and never throws',
   const urls = [];
   const ok = await lookupCoordinators('Dew', async (u) => { urls.push(u); return { ok: true, text: async () => PAGE }; });
   assert.deepEqual(ok, { ok: true, coordinators: [{ id: 'Dew-255', name: 'Melissa (Dew) Daniel' }] });
-  assert.deepEqual(urls, ['https://www.wikitree.com/genealogy/DEW']);
+  assert.deepEqual(urls, ['https://www.wikitree.com/genealogy/DEW?appId=ShowcasePicker']);
   assert.equal((await lookupCoordinators('Mac Farlane', async (u) => { urls.push(u); return { ok: true, text: async () => '' }; })).coordinators.length, 0);
-  assert.ok(urls[1].endsWith('/MAC_FARLANE'));
+  assert.ok(urls[1].endsWith('/MAC_FARLANE?appId=ShowcasePicker'));
   for (const f of [async () => { throw new Error('x'); }, async () => ({ ok: false, status: 404 }), async () => ({ ok: true, status: 202, text: async () => '' })]) assert.equal((await lookupCoordinators('Dew', f)).ok, false);
   assert.equal((await lookupCoordinators('', async () => assert.fail('no request'))).ok, false);
 });

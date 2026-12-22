@@ -117,6 +117,7 @@ table.sp-table tr.is-chosen > td { background: #e3f3dc; box-shadow: inset 0 1px 
 /* The title bar of the picker: the page title, and the button to the G2G post page at the top right. */
 .sp-titlebar { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
 .sp-titlebar .btn { margin-top: .5rem; }
+.sp-titlelinks { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: .5rem; }
 /* The progress through the steps on the G2G page, and each step's Done box. */
 .sp-progresstitle { font-size: 1.15rem; margin: 0 0 .5rem; }
 .sp-progress .progress { height: .9rem; background: #e3e8e4; border-radius: 999px; }

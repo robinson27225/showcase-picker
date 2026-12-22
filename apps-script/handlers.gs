@@ -390,7 +390,7 @@ function saveG2gId(body) {
     if (!plan.ok) return { ok: false, error: plan.error };
     if (plan.conflicts.length) return { ok: false, needsReplace: true, existing: plan.existing, id: plan.id, error: plan.conflicts[0].message };
     var applied = plan.changes.map(applyChange);
-    return { ok: true, id: plan.id, tab: plan.tab, rowName: plan.rowName, unchanged: plan.changes.length === 0, applied: applied, notes: plan.notes };
+    return { ok: true, id: plan.id, tab: plan.tab, rowName: plan.rowName, unchanged: plan.changes.length === 0, numberChanged: plan.numberChanged, statusPosted: plan.statusPosted, applied: applied, notes: plan.notes };
   } finally {
     lock.releaseLock();
   }

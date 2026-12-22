@@ -4,6 +4,20 @@ Versions are `0.x` while the page is being tried out. The current version is sho
 `VERSION` and `RELEASED` in `js/config.js`, `version` in `package.json`, and add an entry here (a test checks they agree).
 Documentation-only changes (README) don't get a new version.
 
+## 0.8.7 (2026-12-22)
+
+- **Copy wiki row now includes the post links.** It takes each platform's link from the showcase's row in the schedule sheet and writes it the way the Social Scheduler does, with the YouTube video and the G2G post in the last cell. A platform with no link on the sheet keeps the blank cell, and the page names it.
+- The links and the G2G number are left out, with a warning, when the sheet has a different study on that date than the one you chose.
+- A pick with no profile count no longer shows the word "profiles" by itself.
+
+## 0.8.6 (2026-12-22)
+- **A cemetery's Status becomes Posted when its G2G post number is saved.** Saving the number on the G2G page (step 4, Cemeteries tab) also sets the **Status** cell of that Friday's row to Posted when it said Proposed or was blank. A status you typed (for example Skipped) is left alone, and the confirmation message says the Status is now Posted. Saving a number that was already there (saved before this version) fixes a Status that was never changed. The other showcases' tabs have no Status column, so nothing changes for them.
+- **Team tools link** at the top of the picker and the G2G page (https://apps.wikitree.com/apps/robinson27225/team-tools/).
+- **WikiTree rules check.** The look-up that reads a surname's genealogy page now names the app (`appId`), as the App Policies ask. A private Space page is now reported as "not found, or is private".
+- **A typed surname or cemetery name that starts with =, +, -, or @ is refused**, so it cannot be written into the sheet as a formula.
+- **Security fix: the region of a cemetery pick must be one of the rotation's regions.** Before this, a signed-in person who sent their own request to the backend could put a formula in the Region cell (since 0.8.4). Found by a security review.
+- **The backend needs the new `ShowcasePicker.gs`** (paste it over the old one and deploy a new version); the page files to upload are `index.html`, `g2g.html`, `css/showcase.css`, `js/app.bundle.js`, and `js/g2g.bundle.js`.
+
 ## 0.8.5 (2026-12-18)
 - **The G2G post number, saved once and used by Copy wiki row.** Step 4 of the G2G page: after you post, paste the G2G post's link (or just its number) and press **Save to the schedule sheet**. It goes into a new **G2G post** column of that showcase's own tab (ONS Showcase, OPS Showcase, Project Showcase, or Cemetery Showcase), in the row for the post date; the column is added at the end of the tab the first time. The box shows the number already on the sheet, and a different number already there is replaced only after a yes.
 - **Copy wiki row fills `{{G2GLink|}}`.** The picker reads that column when you copy a row (one tab per showcase, and once when the page opens, so the copy does not wait). With no number saved yet, the row still copies and the check note says so; if the sheet cannot be read, it says that instead.

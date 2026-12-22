@@ -21,7 +21,7 @@ Fridays. The row has the day, the subject cell (the tag link, the linked name, a
 the Social Scheduler's finished rows replace later. It is table markup for the page, **not post text**. The button is on every tab, in the
 pick box, and in the picks list at the top (**Copy the week's wiki rows**, Tuesday to Friday). A Projects pick with no image file name
 copies with the placeholder image `FIFW-x.png` and a warning. The last cell's `{{G2GLink|}}` is filled with the showcase's own G2G post number
-(v0.8.5), read from the **G2G post** column of its tab in the schedule sheet; the person who makes the G2G post saves it there with the **G2G post number** box on the G2G page. With no number saved yet, the cell stays empty and the check note says so. The cells, tag names, image names, and widths are in `js/config.js`
+(v0.8.5), read from the **G2G post** column of its tab in the schedule sheet; the person who makes the G2G post saves it there with the **G2G post number** box on the G2G page. For a cemetery, saving the number also changes that Friday's **Status** to Posted (from Proposed or blank; any other status you typed stays). With no number saved yet, the cell stays empty and the check note says so. The cells, tag names, image names, and widths are in `js/config.js`
 (`WIKI_ROW_CELLS` and `WIKI_ROW`); the Cemeteries tag name, image width, and (lack of) row color were confirmed by Azure.
 
 Plain static files: HTML, CSS, and JavaScript, styled with the WikiTree Developers Style Guide. No server and no build step for
@@ -228,7 +228,7 @@ first real use is the real test, so try a pick you can undo.
 
 ## Privacy and publishing
 
-The data comes from private Google Sheets and from Abby's schedule, so `data/raw/`, `data/*.json`, and `data/data.js` are in
+The data comes from Google Sheets and from Abby's schedule, which are not copied into this repository, so `data/raw/`, `data/*.json`, and `data/data.js` are in
 `.gitignore` and are never committed. **If the data files are uploaded to the public Apps server, they become public.**
 
 With the backend, they do not need to be uploaded at all: the page works from an empty `data/` and loads everything after you sign in. So,

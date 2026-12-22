@@ -7,8 +7,8 @@
 // Placeholder names come from the templates in the Social Scheduler (src/templates.ts) and, for the Cemetery
 // Showcase, from the "Fill from sheet" plan (CEMETERY, N, CATEGORY URL). If a template is renamed there, rename it here.
 
-const VERSION = '0.8.5';
-const RELEASED = '2026-12-18';
+const VERSION = '0.8.7';
+const RELEASED = '2026-12-22';
 
 // The web address of the deployed Apps Script backend (ends in /exec). Leave it empty to switch live refresh and saving picks off: the page then
 // shows the data in data/data.js. It is an address, not a secret.
@@ -752,6 +752,9 @@ const G2G_TABS = {
   cemeteries: { tab: 'Cemetery Showcase', dateHeader: 'Post date (Fri)', nameHeader: 'Cemetery category name' },
 };
 
+/** Showcases whose tab has a Status column (checked 18 Dec 2026: only the Cemetery Showcase tab). Saving a G2G number there also marks the row Posted. */
+const G2G_STATUS_HEADER = { cemeteries: 'Status' };
+
 /** The number of a G2G post from its link (with or without the title after the number) or from the number alone; '' for anything else. */
 function g2gId(value) {
   const text = String(value == null ? '' : value).trim();
@@ -1032,7 +1035,7 @@ const WIKI_BREAKERS = /[|[\]{}<>]/;
  * own G2G post for that date (from the G2G post column of its tab): it fills {{G2GLink|}}. Left out (undefined), the cell stays
  * empty with no warning; '' means the sheet was read and has none yet; null means the sheet could not be read.
  */
-function wikiRow(kind, item, iso, g2g) {
+function wikiRow(kind, item, iso, g2g, links = {}, sheetName = '') {
   const spec = WIKI_ROW[kind];
   const warnings = [];
   if (!spec) return { text: '', warnings: [`There is no wiki row for "${kind}".`] };
@@ -1064,18 +1067,71 @@ function wikiRow(kind, item, iso, g2g) {
   if (!name) warnings.push('The name is empty.');
   if (WIKI_BREAKERS.test(`${name}${link}`)) warnings.push(`${name}: the name has a character that can break wiki markup (one of | [ ] { } < >). Check the row after pasting.`);
   const tab = (G2G_TABS[kind] || {}).tab;
+  // The links and G2G number come from the sheet's row for this date. If that row is for a different study, they are not this one's.
+  // The sheet may use the pick's own name where the row shows a display name (Project Showcase), so either one counts.
+  const other = sheetName && name && ![name, item.name].some((n) => n && sameShowcase(sheetName, n));
+  if (other) {
+    warnings.push(`${name}: the ${tab} tab has ${spaced(sheetName)} on ${formatDate(iso)}, so its post links and G2G number were left out. Check which one is right.`);
+    links = {};
+    g2g = undefined;
+  }
   if (g2g === '') warnings.push(`${name || 'This showcase'}: no G2G post number is saved on the ${tab} tab for ${formatDate(iso)} yet, so {{G2GLink|}} is empty. The save box on the G2G page fills it in.`);
   else if (g2g === null) warnings.push(`${name || 'This showcase'}: the schedule sheet could not be read, so {{G2GLink|}} is empty.`);
   const subject = `${spec.sep}{{Tag Link|${spec.tag}}}<br>'''[[${link}|${name}]]'''<br>[[Image:${image}|${spec.width}px]]`;
-  const cells = g2g ? WIKI_ROW_CELLS.map((c) => c.replace('{{G2GLink|}}', `{{G2GLink|${g2g}}}`)) : WIKI_ROW_CELLS;
+  const { cells, missing } = wikiLinkCells(g2g, links || {});
+  if (missing.length) warnings.push(`${name || 'This showcase'}: the schedule sheet has no ${missing.join(', ')} link yet, so ${missing.length === 1 ? 'that cell is' : 'those cells are'} left as in the blank row.`);
   return { text: ['|-', `|${day}`, subject, ...cells].join('\n'), warnings };
+}
+
+/** Whether two spellings name the same showcase: one may be the other with more of the place or title added. */
+function sameShowcase(a, b) {
+  const [x, y] = [nameKey(a), nameKey(b)].map((s) => ` ${s.replace(/\bone (name|place) study\b/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `);
+  return x.includes(y) || y.includes(x);
+}
+
+/** The link cells in the order of the table, as keys of a sheet row's links. The last one is the YouTube and G2G cell. */
+const WIKI_LINK_KEYS = [
+  ['facebook', 'Facebook'], ['x', 'X'], ['mastodon', 'Mastodon'], ['bluesky', 'Bluesky'], ['linkedin', 'LinkedIn'],
+  ['instagram', 'Instagram'], ['threads', 'Threads'], ['tiktok', 'TikTok'], ['reddit', 'Reddit'], ['youtube', 'YouTube'],
+];
+
+/**
+ * A link as the Social Scheduler writes it in the table (src/wiki.ts there): twitter.com rather than x.com, Reddit without the
+ * title, a closing slash, and nothing that would break the wiki markup.
+ */
+function wikiLink(key, raw) {
+  let url = String(raw).trim();
+  if (key === 'x') url = url.replace(/^https?:\/\/(www\.)?x\.com\//i, 'https://twitter.com/');
+  if (key === 'reddit') url = url.replace(/^(https?:\/\/[^/]+\/r\/[^/]+\/comments\/[^/?#]+)\/.*$/i, '$1');
+  if (!/[?#]/.test(url) && !url.endsWith('/')) url += '/';
+  return url.replace(/ /g, '%20').replace(/\]/g, '%5D').replace(/\|/g, '%7C');
+}
+
+const VIDEO_ID = /(?:youtube\.com\/(?:shorts\/|watch\?v=|live\/|embed\/)|youtu\.be\/)([\w-]{6,})/i;
+
+/** The blank cells with the sheet's links and the G2G number filled in. `missing` names the gaps once any link is there. */
+function wikiLinkCells(g2g, links) {
+  const missing = [];
+  const cells = WIKI_ROW_CELLS.map((blank, i) => {
+    const [key, label] = WIKI_LINK_KEYS[i];
+    const url = links[key];
+    if (!url) missing.push(label);
+    if (key === 'youtube') {
+      // A video goes in as the YouTube template; a Community post as a plain link.
+      const video = url && VIDEO_ID.exec(url);
+      const first = video ? `|{{YouTube|${video[1]}}}` : url ? `|[${wikiLink(key, url)} Link]` : blank.split('<br>')[0];
+      return `${first}<br>{{G2GLink|${g2g || ''}}}`;
+    }
+    return url ? `|[${wikiLink(key, url)} Link]` : blank;
+  });
+  return { cells, missing: missing.length === WIKI_LINK_KEYS.length ? [] : missing };
 }
 
 /** Rows for several picks, in date order (Tuesday to Friday): { text, rows: [{ kind, text, warnings }], warnings }. */
 function wikiRows(entries) {
   const rows = [...entries]
     .sort((a, b) => String(a.iso).localeCompare(String(b.iso)))
-    .map((e) => ({ kind: e.kind, ...wikiRow(e.kind, e.item, e.iso, e.g2g) }));
+    .map((e) => ({ kind: e.kind, ...wikiRow(e.kind, e.item, e.iso, e.g2g, e.links, e.sheetName) }));
   return { text: rows.map((r) => r.text).join('\n'), rows, warnings: rows.flatMap((r) => r.warnings) };
 }
 
@@ -1313,6 +1369,9 @@ const LINK_HEADERS = {
   'YouTube link': 'youtube',
 };
 
+// TikTok is kept apart from LINK_HEADERS: only the wiki table has a place for it.
+const TIKTOK_HEADER = 'TikTok link';
+
 /** Per showcase, other columns of the day's row that fill form boxes: header -> form key. Only the Project Showcase tab has any. */
 const EXTRA_HEADERS = {
   projects: { 'Alt text': 'imageAlt', 'Join line': 'joinLine', 'G2G tag': 'tags' },
@@ -1386,6 +1445,8 @@ function findSheetRow(kind, csvText, iso) {
     const value = at >= 0 ? String(row[at] || '').trim() : '';
     if (isLink(value)) links[key] = value;
   }
+  const tiktokAt = header.indexOf(norm(TIKTOK_HEADER));
+  const tiktok = tiktokAt >= 0 && isLink(row[tiktokAt]) ? String(row[tiktokAt]).trim() : '';
   const updatedAt = header.indexOf('links updated');
   const g2gAt = header.indexOf(G2G_HEADER.toLowerCase());
   const extra = {};
@@ -1403,6 +1464,7 @@ function findSheetRow(kind, csvText, iso) {
     name: nameAt >= 0 ? String(row[nameAt] || '').trim() : '',
     g2g: g2gAt >= 0 ? g2gId(row[g2gAt]) : '',
     links,
+    tiktok,
     updated: updatedAt >= 0 ? String(row[updatedAt] || '').trim() : '',
   };
 }
@@ -1703,7 +1765,7 @@ function onsBanner() {
   const target = state.target.ons;
   const due = onsRows().filter((s) => s.dates.includes(target));
   if (!due.length) return `<div class="box"><h3>Scheduled for ${esc(formatDate(target))}</h3><p>No surname has this date yet. Pick one from the list below.</p></div>`;
-  return `<div class="box green"><h3>Scheduled for ${esc(formatDate(target))}</h3>${due.map((s) => `<p><b>${esc(s.surname)}</b>, ${fmtNum(s.profiles)} profiles ${bannerButtons('ons', s.surname)}</p>`).join('')}</div>`;
+  return `<div class="box green"><h3>Scheduled for ${esc(formatDate(target))}</h3>${due.map((s) => `<p><b>${esc(s.surname)}</b>${s.profiles == null ? '' : `, ${fmtNum(s.profiles)} profiles`} ${bannerButtons('ons', s.surname)}</p>`).join('')}</div>`;
 }
 
 function onsControls() {
@@ -1881,7 +1943,7 @@ function cemeteriesBanner() {
   const region = cemeteryRegion();
   const row = scheduleFor(d.schedule, target);
   const proposed = row && row.name
-    ? `<p>On the sheet for ${esc(formatDate(target))}: <b>${esc(row.name)}</b>, ${fmtNum(row.profiles)} profiles${row.status ? ` (${esc(row.status)})` : ''} ${bannerButtons('cemeteries', row.name)}</p>`
+    ? `<p>On the sheet for ${esc(formatDate(target))}: <b>${esc(row.name)}</b>${row.profiles == null ? '' : `, ${fmtNum(row.profiles)} profiles`}${row.status ? ` (${esc(row.status)})` : ''} ${bannerButtons('cemeteries', row.name)}</p>`
     : `<p>Nothing is on the sheet yet for ${esc(formatDate(target))}.</p>`;
   const regionBox = `<div class="box${row && row.name ? '' : ' green'}"><h3>Region of the week: ${esc(region || 'not known')}</h3>${proposed}
     <p class="sp-muted">A cemetery qualifies with at least ${CEMETERY_RULES.minProfiles} profiles and no spot on the schedule within ${CEMETERY_RULES.noRepeatMonths} months of this date, before or after. If the theme or sponsor below suggests a cemetery or type, use it even if it breaks the rotation, and note it on the sheet.</p></div>`;
@@ -2122,20 +2184,25 @@ function itemForChoice(kind, c) {
   return lookup(kind, c.id);
 }
 
-// The number of each showcase's own G2G post, saved in its tab of the schedule sheet by the G2G page's save box. It is read when a
-// wiki row is copied (and once ahead of time, so the copy does not wait on the sheet). Cached for a short while per showcase date.
-const G2G_FRESH_MS = 30000;
-const g2gSeen = {};
+// The wiki row takes each showcase's post links and the number of its own G2G post from its tab of the schedule sheet (the Social
+// Scheduler writes the links there, and the G2G page's save box writes the number). It is read when a wiki row is copied (and once
+// ahead of time, so the copy does not wait on the sheet). Cached for a short while per showcase date.
+const SHEET_FRESH_MS = 30000;
+const sheetSeen = {};
 
-/** The G2G post number for a showcase date: the number, '' when the sheet has none yet, or null when the sheet could not be read. */
-async function g2gIdFor(kind, iso) {
+/** { g2g, links, sheetName } for a showcase date. g2g is the number, '' when the sheet has none yet, or null when it could not be read. */
+async function sheetPartsFor(kind, iso) {
   const key = `${kind}|${iso}`;
-  const seen = g2gSeen[key];
-  if (seen && Date.now() - seen.at < G2G_FRESH_MS) return seen.id;
+  const seen = sheetSeen[key];
+  if (seen && Date.now() - seen.at < SHEET_FRESH_MS) return seen.parts;
   const r = await fetchSheetRow(kind, iso);
-  const id = r.ok ? (r.found ? r.g2g : '') : null;
-  g2gSeen[key] = { id, at: Date.now() };
-  return id;
+  const parts = {
+    g2g: r.ok ? (r.found ? r.g2g : '') : null,
+    links: r.ok && r.found ? { ...r.links, ...(r.tiktok ? { tiktok: r.tiktok } : {}) } : {},
+    sheetName: r.ok && r.found ? r.name : '',
+  };
+  sheetSeen[key] = { parts, at: Date.now() };
+  return parts;
 }
 
 /** Copies the wiki table row for one pick and keeps any warnings on the tab so they can be read after the toast is gone. */
@@ -2145,7 +2212,8 @@ async function copyWikiRow(kind, item) {
     return;
   }
   const iso = state.target[kind];
-  const row = wikiRow(kind, item, iso, await g2gIdFor(kind, iso));
+  const { g2g, links, sheetName } = await sheetPartsFor(kind, iso);
+  const row = wikiRow(kind, item, iso, g2g, links, sheetName);
   state.wikiNote[kind] = row.warnings;
   $(`#Banner-${kind}`).innerHTML = bannerHtml(kind);
   const ok = await copyText(row.text);
@@ -2252,10 +2320,10 @@ async function copyPicks(what) {
 async function copyWeekRows(rows) {
   const entries = [];
   const missing = [];
-  const ids = await Promise.all(rows.map((r) => g2gIdFor(r.kind, r.iso)));
+  const parts = await Promise.all(rows.map((r) => sheetPartsFor(r.kind, r.iso)));
   for (const [i, r] of rows.entries()) {
     const item = itemForChoice(r.kind, r.choice);
-    if (item) entries.push({ kind: r.kind, iso: r.iso, item, g2g: ids[i] });
+    if (item) entries.push({ kind: r.kind, iso: r.iso, item, ...parts[i] });
     else missing.push(r.choice.title);
   }
   const out = wikiRows(entries);
@@ -2658,7 +2726,7 @@ async function start() {
   document.addEventListener('keydown', onTabKeys);
   const wanted = params.get('tab');
   if (TABS.includes(wanted)) selectTab(wanted);
-  TABS.forEach((k) => g2gIdFor(k, state.target[k])); // read the G2G post numbers ahead of the first Copy wiki row
+  TABS.forEach((k) => sheetPartsFor(k, state.target[k])); // read the links and G2G numbers ahead of the first Copy wiki row
   resumeSignIn(); // finish a WikiTree sign-in the browser just came back from, or use the one kept from before
 }
 

@@ -30,6 +30,9 @@ export const LINK_HEADERS = {
   'YouTube link': 'youtube',
 };
 
+// TikTok is kept apart from LINK_HEADERS: only the wiki table has a place for it.
+const TIKTOK_HEADER = 'TikTok link';
+
 /** Per showcase, other columns of the day's row that fill form boxes: header -> form key. Only the Project Showcase tab has any. */
 export const EXTRA_HEADERS = {
   projects: { 'Alt text': 'imageAlt', 'Join line': 'joinLine', 'G2G tag': 'tags' },
@@ -103,6 +106,8 @@ export function findSheetRow(kind, csvText, iso) {
     const value = at >= 0 ? String(row[at] || '').trim() : '';
     if (isLink(value)) links[key] = value;
   }
+  const tiktokAt = header.indexOf(norm(TIKTOK_HEADER));
+  const tiktok = tiktokAt >= 0 && isLink(row[tiktokAt]) ? String(row[tiktokAt]).trim() : '';
   const updatedAt = header.indexOf('links updated');
   const g2gAt = header.indexOf(G2G_HEADER.toLowerCase());
   const extra = {};
@@ -120,6 +125,7 @@ export function findSheetRow(kind, csvText, iso) {
     name: nameAt >= 0 ? String(row[nameAt] || '').trim() : '',
     g2g: g2gAt >= 0 ? g2gId(row[g2gAt]) : '',
     links,
+    tiktok,
     updated: updatedAt >= 0 ? String(row[updatedAt] || '').trim() : '',
   };
 }

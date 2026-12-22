@@ -274,7 +274,7 @@ const WIKI_BREAKERS = /[|[\]{}<>]/;
  * own G2G post for that date (from the G2G post column of its tab): it fills {{G2GLink|}}. Left out (undefined), the cell stays
  * empty with no warning; '' means the sheet was read and has none yet; null means the sheet could not be read.
  */
-export function wikiRow(kind, item, iso, g2g) {
+export function wikiRow(kind, item, iso, g2g, links = {}, sheetName = '') {
   const spec = WIKI_ROW[kind];
   const warnings = [];
   if (!spec) return { text: '', warnings: [`There is no wiki row for "${kind}".`] };
@@ -306,18 +306,71 @@ export function wikiRow(kind, item, iso, g2g) {
   if (!name) warnings.push('The name is empty.');
   if (WIKI_BREAKERS.test(`${name}${link}`)) warnings.push(`${name}: the name has a character that can break wiki markup (one of | [ ] { } < >). Check the row after pasting.`);
   const tab = (G2G_TABS[kind] || {}).tab;
+  // The links and G2G number come from the sheet's row for this date. If that row is for a different study, they are not this one's.
+  // The sheet may use the pick's own name where the row shows a display name (Project Showcase), so either one counts.
+  const other = sheetName && name && ![name, item.name].some((n) => n && sameShowcase(sheetName, n));
+  if (other) {
+    warnings.push(`${name}: the ${tab} tab has ${spaced(sheetName)} on ${formatDate(iso)}, so its post links and G2G number were left out. Check which one is right.`);
+    links = {};
+    g2g = undefined;
+  }
   if (g2g === '') warnings.push(`${name || 'This showcase'}: no G2G post number is saved on the ${tab} tab for ${formatDate(iso)} yet, so {{G2GLink|}} is empty. The save box on the G2G page fills it in.`);
   else if (g2g === null) warnings.push(`${name || 'This showcase'}: the schedule sheet could not be read, so {{G2GLink|}} is empty.`);
   const subject = `${spec.sep}{{Tag Link|${spec.tag}}}<br>'''[[${link}|${name}]]'''<br>[[Image:${image}|${spec.width}px]]`;
-  const cells = g2g ? WIKI_ROW_CELLS.map((c) => c.replace('{{G2GLink|}}', `{{G2GLink|${g2g}}}`)) : WIKI_ROW_CELLS;
+  const { cells, missing } = wikiLinkCells(g2g, links || {});
+  if (missing.length) warnings.push(`${name || 'This showcase'}: the schedule sheet has no ${missing.join(', ')} link yet, so ${missing.length === 1 ? 'that cell is' : 'those cells are'} left as in the blank row.`);
   return { text: ['|-', `|${day}`, subject, ...cells].join('\n'), warnings };
+}
+
+/** Whether two spellings name the same showcase: one may be the other with more of the place or title added. */
+function sameShowcase(a, b) {
+  const [x, y] = [nameKey(a), nameKey(b)].map((s) => ` ${s.replace(/\bone (name|place) study\b/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `);
+  return x.includes(y) || y.includes(x);
+}
+
+/** The link cells in the order of the table, as keys of a sheet row's links. The last one is the YouTube and G2G cell. */
+const WIKI_LINK_KEYS = [
+  ['facebook', 'Facebook'], ['x', 'X'], ['mastodon', 'Mastodon'], ['bluesky', 'Bluesky'], ['linkedin', 'LinkedIn'],
+  ['instagram', 'Instagram'], ['threads', 'Threads'], ['tiktok', 'TikTok'], ['reddit', 'Reddit'], ['youtube', 'YouTube'],
+];
+
+/**
+ * A link as the Social Scheduler writes it in the table (src/wiki.ts there): twitter.com rather than x.com, Reddit without the
+ * title, a closing slash, and nothing that would break the wiki markup.
+ */
+export function wikiLink(key, raw) {
+  let url = String(raw).trim();
+  if (key === 'x') url = url.replace(/^https?:\/\/(www\.)?x\.com\//i, 'https://twitter.com/');
+  if (key === 'reddit') url = url.replace(/^(https?:\/\/[^/]+\/r\/[^/]+\/comments\/[^/?#]+)\/.*$/i, '$1');
+  if (!/[?#]/.test(url) && !url.endsWith('/')) url += '/';
+  return url.replace(/ /g, '%20').replace(/\]/g, '%5D').replace(/\|/g, '%7C');
+}
+
+const VIDEO_ID = /(?:youtube\.com\/(?:shorts\/|watch\?v=|live\/|embed\/)|youtu\.be\/)([\w-]{6,})/i;
+
+/** The blank cells with the sheet's links and the G2G number filled in. `missing` names the gaps once any link is there. */
+function wikiLinkCells(g2g, links) {
+  const missing = [];
+  const cells = WIKI_ROW_CELLS.map((blank, i) => {
+    const [key, label] = WIKI_LINK_KEYS[i];
+    const url = links[key];
+    if (!url) missing.push(label);
+    if (key === 'youtube') {
+      // A video goes in as the YouTube template; a Community post as a plain link.
+      const video = url && VIDEO_ID.exec(url);
+      const first = video ? `|{{YouTube|${video[1]}}}` : url ? `|[${wikiLink(key, url)} Link]` : blank.split('<br>')[0];
+      return `${first}<br>{{G2GLink|${g2g || ''}}}`;
+    }
+    return url ? `|[${wikiLink(key, url)} Link]` : blank;
+  });
+  return { cells, missing: missing.length === WIKI_LINK_KEYS.length ? [] : missing };
 }
 
 /** Rows for several picks, in date order (Tuesday to Friday): { text, rows: [{ kind, text, warnings }], warnings }. */
 export function wikiRows(entries) {
   const rows = [...entries]
     .sort((a, b) => String(a.iso).localeCompare(String(b.iso)))
-    .map((e) => ({ kind: e.kind, ...wikiRow(e.kind, e.item, e.iso, e.g2g) }));
+    .map((e) => ({ kind: e.kind, ...wikiRow(e.kind, e.item, e.iso, e.g2g, e.links, e.sheetName) }));
   return { text: rows.map((r) => r.text).join('\n'), rows, warnings: rows.flatMap((r) => r.warnings) };
 }
 

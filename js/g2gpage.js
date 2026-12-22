@@ -215,8 +215,11 @@ async function saveG2g(kind, replace = false) {
   if (res.ok) {
     st.saved = res.id; st.value = res.id;
     setStep(kind, 4, true); // the post number is saved: step 4 is done
+    const where = `in the ${res.tab} tab, in the row for ${formatDate(state.dates[kind])}${res.rowName ? ` (${res.rowName})` : ''}`;
+    const posted = res.statusPosted ? ' Its Status is now Posted.' : '';
     st.message = res.unchanged ? `The ${res.tab} tab already had G2G post ${res.id}, so nothing changed.`
-      : `Saved G2G post ${res.id} in the ${res.tab} tab, in the row for ${formatDate(state.dates[kind])}${res.rowName ? ` (${res.rowName})` : ''}.`;
+      : res.numberChanged === false ? `The ${res.tab} tab already had G2G post ${res.id}.${posted}`
+        : `Saved G2G post ${res.id} ${where}.${posted}`;
     renderAll();
     return;
   }
@@ -435,7 +438,7 @@ async function runStudyLookup(kind, name, v, facts) {
   const typedPage = pageFromUrl((v.link || '').trim());
   const s = await lookupStudyStart(kind, name, typedPage);
   if (!s.ok) message += ` ${s.error}`;
-  else if (!s.found) message += ` The Space page for the study was not found, so the start date was left empty (type it in, or give the page's link above and look up again).`;
+  else if (!s.found) message += ` The Space page for the study was not found, or is private, so the start date was left empty (type it in, or give the page's link above and look up again).`;
   else {
     const others = s.checked.filter((c) => c.page !== s.from).map((c) => `${c.page.replace(/_/g, ' ')} (${c.created || 'no date'})`);
     const via = `${s.from.replace(/_/g, ' ')} was created ${s.startedIso}${others.length ? `; also looked at ${others.join(', ')}` : ''}`;

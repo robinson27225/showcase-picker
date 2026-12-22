@@ -366,3 +366,16 @@ test('replies never contain the Trello secrets or a sign-in token other than the
   s.post({ action: 'data', token: 'nope' });
   for (const text of s.sent) for (const secret of Object.values(SECRETS)) assert.equal(text.includes(secret), false);
 });
+
+test('g2gid: saving a cemetery\'s G2G number marks its row Posted, and a second save changes nothing', () => {
+  const s = sandbox();
+  const r = s.post(g2gBody({ kind: 'cemeteries', date: '2026-12-11', value: '2171234' }));
+  assert.equal(r.ok, true);
+  assert.equal(r.statusPosted, true);
+  const csh = s.tabs.schedule['Cemetery Showcase'];
+  assert.equal(csh[0][8], 'G2G post');
+  assert.equal(csh[1][8], 2171234);
+  assert.equal(csh[1][6], 'Posted');
+  assert.equal(csh[1][2], 'Mount Pleasant Cemetery, Toronto, Ontario', 'nothing else changed');
+  assert.equal(s.post(g2gBody({ kind: 'cemeteries', date: '2026-12-11', value: '2171234' })).unchanged, true);
+});

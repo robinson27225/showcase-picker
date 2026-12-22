@@ -7,8 +7,8 @@
 // Placeholder names come from the templates in the Social Scheduler (src/templates.ts) and, for the Cemetery
 // Showcase, from the "Fill from sheet" plan (CEMETERY, N, CATEGORY URL). If a template is renamed there, rename it here.
 
-const VERSION = '0.8.5';
-const RELEASED = '2026-12-18';
+const VERSION = '0.8.7';
+const RELEASED = '2026-12-22';
 
 // The web address of the deployed Apps Script backend (ends in /exec). Leave it empty to switch live refresh and saving picks off: the page then
 // shows the data in data/data.js. It is an address, not a secret.
@@ -1090,7 +1090,7 @@ async function lookupCoordinators(surname, fetchFn = (...args) => fetch(...args)
   const slug = String(surname || '').trim().replace(/\s+/g, '_').toUpperCase();
   if (!slug) return { ok: false, coordinators: [], error: 'Type the surname first.' };
   try {
-    const res = await fetchFn(`${GENEALOGY}${encodeURIComponent(slug)}`);
+    const res = await fetchFn(`${GENEALOGY}${encodeURIComponent(slug)}?appId=ShowcasePicker`); // App Policies: a page request names the app
     // A bot check answers 202 with no coordinator on it, which must not read as "this study has none".
     if (!res.ok || (res.status && res.status !== 200)) return { ok: false, coordinators: [], error: 'WikiTree did not answer for the coordinator. Type the leaders in by hand.' };
     return { ok: true, coordinators: parseCoordinators(await res.text()) };
@@ -1445,6 +1445,9 @@ const G2G_TABS = {
   cemeteries: { tab: 'Cemetery Showcase', dateHeader: 'Post date (Fri)', nameHeader: 'Cemetery category name' },
 };
 
+/** Showcases whose tab has a Status column (checked 18 Dec 2026: only the Cemetery Showcase tab). Saving a G2G number there also marks the row Posted. */
+const G2G_STATUS_HEADER = { cemeteries: 'Status' };
+
 /** The number of a G2G post from its link (with or without the title after the number) or from the number alone; '' for anything else. */
 function g2gId(value) {
   const text = String(value == null ? '' : value).trim();
@@ -1482,6 +1485,9 @@ const LINK_HEADERS = {
   'Reddit link': 'reddit',
   'YouTube link': 'youtube',
 };
+
+// TikTok is kept apart from LINK_HEADERS: only the wiki table has a place for it.
+const TIKTOK_HEADER = 'TikTok link';
 
 /** Per showcase, other columns of the day's row that fill form boxes: header -> form key. Only the Project Showcase tab has any. */
 const EXTRA_HEADERS = {
@@ -1556,6 +1562,8 @@ function findSheetRow(kind, csvText, iso) {
     const value = at >= 0 ? String(row[at] || '').trim() : '';
     if (isLink(value)) links[key] = value;
   }
+  const tiktokAt = header.indexOf(norm(TIKTOK_HEADER));
+  const tiktok = tiktokAt >= 0 && isLink(row[tiktokAt]) ? String(row[tiktokAt]).trim() : '';
   const updatedAt = header.indexOf('links updated');
   const g2gAt = header.indexOf(G2G_HEADER.toLowerCase());
   const extra = {};
@@ -1573,6 +1581,7 @@ function findSheetRow(kind, csvText, iso) {
     name: nameAt >= 0 ? String(row[nameAt] || '').trim() : '',
     g2g: g2gAt >= 0 ? g2gId(row[g2gAt]) : '',
     links,
+    tiktok,
     updated: updatedAt >= 0 ? String(row[updatedAt] || '').trim() : '',
   };
 }
@@ -1936,8 +1945,11 @@ async function saveG2g(kind, replace = false) {
   if (res.ok) {
     st.saved = res.id; st.value = res.id;
     setStep(kind, 4, true); // the post number is saved: step 4 is done
+    const where = `in the ${res.tab} tab, in the row for ${formatDate(state.dates[kind])}${res.rowName ? ` (${res.rowName})` : ''}`;
+    const posted = res.statusPosted ? ' Its Status is now Posted.' : '';
     st.message = res.unchanged ? `The ${res.tab} tab already had G2G post ${res.id}, so nothing changed.`
-      : `Saved G2G post ${res.id} in the ${res.tab} tab, in the row for ${formatDate(state.dates[kind])}${res.rowName ? ` (${res.rowName})` : ''}.`;
+      : res.numberChanged === false ? `The ${res.tab} tab already had G2G post ${res.id}.${posted}`
+        : `Saved G2G post ${res.id} ${where}.${posted}`;
     renderAll();
     return;
   }
@@ -2156,7 +2168,7 @@ async function runStudyLookup(kind, name, v, facts) {
   const typedPage = pageFromUrl((v.link || '').trim());
   const s = await lookupStudyStart(kind, name, typedPage);
   if (!s.ok) message += ` ${s.error}`;
-  else if (!s.found) message += ` The Space page for the study was not found, so the start date was left empty (type it in, or give the page's link above and look up again).`;
+  else if (!s.found) message += ` The Space page for the study was not found, or is private, so the start date was left empty (type it in, or give the page's link above and look up again).`;
   else {
     const others = s.checked.filter((c) => c.page !== s.from).map((c) => `${c.page.replace(/_/g, ' ')} (${c.created || 'no date'})`);
     const via = `${s.from.replace(/_/g, ' ')} was created ${s.startedIso}${others.length ? `; also looked at ${others.join(', ')}` : ''}`;

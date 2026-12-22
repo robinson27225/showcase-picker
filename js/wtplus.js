@@ -149,7 +149,7 @@ export async function lookupCoordinators(surname, fetchFn = (...args) => fetch(.
   const slug = String(surname || '').trim().replace(/\s+/g, '_').toUpperCase();
   if (!slug) return { ok: false, coordinators: [], error: 'Type the surname first.' };
   try {
-    const res = await fetchFn(`${GENEALOGY}${encodeURIComponent(slug)}`);
+    const res = await fetchFn(`${GENEALOGY}${encodeURIComponent(slug)}?appId=ShowcasePicker`); // App Policies: a page request names the app
     // A bot check answers 202 with no coordinator on it, which must not read as "this study has none".
     if (!res.ok || (res.status && res.status !== 200)) return { ok: false, coordinators: [], error: 'WikiTree did not answer for the coordinator. Type the leaders in by hand.' };
     return { ok: true, coordinators: parseCoordinators(await res.text()) };

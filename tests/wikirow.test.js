@@ -145,3 +145,49 @@ test('G2G post number: wikiRows passes each entry\'s number to its own row', () 
   const out = wikiRows([{ kind: 'ops', iso: '2026-12-09', item: { name: 'Porto, Norte' }, g2g: '2000002' }, { kind: 'ons', iso: '2026-12-08', item: { surname: 'Dew' }, g2g: '2000001' }]);
   assert.deepEqual(out.rows.map((r) => [r.kind, r.text.split('\n').at(-1).match(/G2GLink\|(\d*)/)[1]]), [['ons', '2000001'], ['ops', '2000002']]);
 });
+
+test('the sheet links fill the cells the way the Social Scheduler writes them', () => {
+  const links = {
+    facebook: 'https://www.facebook.com/1770475545082372/posts/1863996489063610',
+    x: 'https://x.com/WikiTreers/status/2135358574624657447',
+    mastodon: 'https://genealysis.social/@wikitree/117830069419509475',
+    bluesky: 'https://bsky.app/profile/wikitree.bsky.social/post/3n5b423x5tu2w',
+    linkedin: 'https://www.linkedin.com/feed/update/urn:li:share:7541124524654891008/',
+    instagram: 'https://www.instagram.com/reel/DhQGuCZuQPp/',
+    threads: 'https://www.threads.com/@wikitreers/post/DhQGpysG-Ee',
+    tiktok: 'https://www.tiktok.com/@wikitreers/video/7722111189462813965',
+    reddit: 'https://www.reddit.com/r/wikitree/comments/1yqznww/onenametuesday_showcase_england/',
+    youtube: 'https://www.youtube.com/watch?v=ubNxWO0dlpw',
+  };
+  const row = wikiRow('ons', { surname: 'England' }, '2026-12-22', '2123220', links);
+  assert.deepEqual(row.warnings, []);
+  assert.deepEqual(row.text.split('\n').slice(3), [
+    '|[https://www.facebook.com/1770475545082372/posts/1863996489063610/ Link]',
+    '|[https://twitter.com/WikiTreers/status/2135358574624657447/ Link]',
+    '|[https://genealysis.social/@wikitree/117830069419509475/ Link]',
+    '|[https://bsky.app/profile/wikitree.bsky.social/post/3n5b423x5tu2w/ Link]',
+    '|[https://www.linkedin.com/feed/update/urn:li:share:7541124524654891008/ Link]',
+    '|[https://www.instagram.com/reel/DhQGuCZuQPp/ Link]',
+    '|[https://www.threads.com/@wikitreers/post/DhQGpysG-Ee/ Link]',
+    '|[https://www.tiktok.com/@wikitreers/video/7722111189462813965/ Link]',
+    '|[https://www.reddit.com/r/wikitree/comments/1yqznww/ Link]',
+    '|{{YouTube|ubNxWO0dlpw}}<br>{{G2GLink|2123220}}',
+  ]);
+  const some = wikiRow('ons', { surname: 'England' }, '2026-12-22', '', { facebook: links.facebook, youtube: 'https://www.youtube.com/post/abc' });
+  assert.ok(some.text.includes('|[https://www.youtube.com/post/abc/ Link]<br>{{G2GLink|}}'));
+  assert.ok(some.text.includes(WIKI_ROW_CELLS[1]), 'a platform with no link keeps the blank cell');
+  assert.ok(some.warnings.some((w) => /no X, Mastodon/.test(w)), some.warnings.join(' '));
+});
+
+test('links and the G2G number are left out when the sheet has a different study on that date', () => {
+  const links = { facebook: 'https://www.facebook.com/x/posts/1' };
+  const row = wikiRow('ons', { surname: 'Ricchiuto' }, '2026-12-22', '2123220', links, 'England');
+  assert.ok(!row.text.includes('2123220') && !row.text.includes('/posts/1'));
+  assert.ok(row.warnings.some((w) => /has England on/.test(w)), row.warnings.join(' '));
+  assert.equal(row.warnings.length, 1);
+  for (const [name, sheetName] of [['Van Orden', 'Van_Orden'], ['England', 'england']]) {
+    assert.ok(wikiRow('ons', { surname: name }, '2026-12-22', '5', links, sheetName).text.includes('{{G2GLink|5}}'), sheetName);
+  }
+  assert.ok(wikiRow('projects', { name: 'US Black Heritage', display: 'USBH' }, '2026-12-24', '5', links, 'US Black Heritage').text.includes('{{G2GLink|5}}'));
+  assert.ok(wikiRow('ops', { name: 'West Chiltington', link: '' }, '2026-12-23', '5', links, 'West Chiltington, Sussex').text.includes('{{G2GLink|5}}'));
+});

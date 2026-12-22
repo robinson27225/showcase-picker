@@ -11,6 +11,9 @@ export const G2G_TABS = {
   cemeteries: { tab: 'Cemetery Showcase', dateHeader: 'Post date (Fri)', nameHeader: 'Cemetery category name' },
 };
 
+/** Showcases whose tab has a Status column (checked 18 Dec 2026: only the Cemetery Showcase tab). Saving a G2G number there also marks the row Posted. */
+export const G2G_STATUS_HEADER = { cemeteries: 'Status' };
+
 /** The number of a G2G post from its link (with or without the title after the number) or from the number alone; '' for anything else. */
 export function g2gId(value) {
   const text = String(value == null ? '' : value).trim();
