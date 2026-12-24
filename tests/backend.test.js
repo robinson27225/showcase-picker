@@ -330,6 +330,14 @@ test('g2gid: the number is saved in the showcase\'s own tab, adding the "G2G pos
   assert.equal(s.post(g2gBody()).unchanged, true);
 });
 
+test('g2gid: a tab with no spare column is widened before the "G2G post" column is added', () => {
+  const s = sandbox({ gridColumns: { 'OPS Showcase': 4 } });
+  const r = s.post(g2gBody({ kind: 'ops', date: '2026-12-09', value: '2000002' }));
+  assert.equal(r.ok, true, r.error);
+  assert.equal(s.tabs.schedule['OPS Showcase'][0][4], 'G2G post');
+  assert.equal(s.tabs.schedule['OPS Showcase'][1][4], 2000002);
+});
+
 test('g2gid: a different number already there is not replaced until the page asks again with replace', () => {
   const s = sandbox();
   s.post(g2gBody());

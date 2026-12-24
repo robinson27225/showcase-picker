@@ -4,6 +4,12 @@ Versions are `0.x` while the page is being tried out. The current version is sho
 `VERSION` and `RELEASED` in `js/config.js`, `version` in `package.json`, and add an entry here (a test checks they agree).
 Documentation-only changes (README) don't get a new version.
 
+## 0.8.8 (2026-12-24)
+
+- **The planning week box at the top shows that week's theme**, project sponsor, and Question of the Week from Abby's schedule, so they are visible on every tab.
+- The One Name Studies tab also shows the theme box, like the other tabs, to help find a surname that matches a proposed notable.
+- **Saving a G2G post number works on a tab with no spare column.** The OPS Showcase tab ends at its last used column, so the script now adds a column before writing the "G2G post" header. Needs the new `ShowcasePicker.gs`.
+
 ## 0.8.7 (2026-12-22)
 
 - **Copy wiki row now includes the post links.** It takes each platform's link from the showcase's row in the schedule sheet and writes it the way the Social Scheduler does, with the YouTube video and the G2G post in the last cell. A platform with no link on the sheet keeps the blank cell, and the page names it.

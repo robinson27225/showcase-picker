@@ -63,7 +63,7 @@ export const PLUS_PLACES = {
   ],
 };
 
-export function sandbox({ props = SECRETS, tabs = fixtureTabs(), trelloStatus = 200, plusStatus = 200, plusJson = PLUS_PLACES, signedIn = true } = {}) {
+export function sandbox({ props = SECRETS, tabs = fixtureTabs(), trelloStatus = 200, plusStatus = 200, plusJson = PLUS_PLACES, signedIn = true, gridColumns = {} } = {}) {
   const calls = { trello: [], fetch: 0, plus: [], wikitree: [] };
   const logs = [];
   const cacheStore = new Map();
@@ -71,7 +71,8 @@ export function sandbox({ props = SECRETS, tabs = fixtureTabs(), trelloStatus = 
   const cacheLimit = (value) => {
     if (String(value).length > 100000) throw new Error('Argument too large: value');
   };
-  const sheetOf = (rows) => {
+  const widths = { ...gridColumns };
+  const sheetOf = (rows, name) => {
     const display = (value, header) => {
       if (typeof value !== 'number') return String(value);
       if (header === 'Post Week') {
@@ -88,13 +89,17 @@ export function sandbox({ props = SECRETS, tabs = fixtureTabs(), trelloStatus = 
       },
       getDisplayValue: () => display((rows[r - 1] || [])[c - 1] ?? '', String((rows[0] || [])[c - 1])),
     });
+    const width = () => widths[name] ?? Math.max(26, ...rows.map((r) => r.length));
     return {
+      getMaxColumns: width,
+      insertColumnsAfter: (after, count) => { widths[name] = width() + count; },
       getLastRow: () => rows.length,
       getLastColumn: () => Math.max(1, ...rows.map((r) => r.length)),
       getRange(a, b, c, d) {
         if (typeof a === 'string') {
           const m = /^([A-Z]+)(\d+)$/.exec(a);
           const col = [...m[1]].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+          if (col > width()) throw new Error('The coordinates of the range are outside the dimensions of the sheet.');
           return cell(Number(m[2]), col);
         }
         return {
@@ -103,7 +108,7 @@ export function sandbox({ props = SECRETS, tabs = fixtureTabs(), trelloStatus = 
       },
     };
   };
-  const book = (tableSet) => ({ getSheetByName: (name) => (tableSet[name] ? sheetOf(tableSet[name]) : null) });
+  const book = (tableSet) => ({ getSheetByName: (name) => (tableSet[name] ? sheetOf(tableSet[name], name) : null) });
   const books = { 'sheet-schedule': tabs.schedule, 'sheet-abby': tabs.abby };
 
   const ctx = vm.createContext({

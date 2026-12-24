@@ -289,9 +289,11 @@ const onsColumns = [
 function onsBanner() {
   if (!data.ons) return '';
   const target = state.target.ons;
+  // The theme and sponsor can point to a surname (a proposed notable's, say), so they sit next to the list.
+  const theme = themeBox(data.themes && data.themes.rows, target, null);
   const due = onsRows().filter((s) => s.dates.includes(target));
-  if (!due.length) return `<div class="box"><h3>Scheduled for ${esc(formatDate(target))}</h3><p>No surname has this date yet. Pick one from the list below.</p></div>`;
-  return `<div class="box green"><h3>Scheduled for ${esc(formatDate(target))}</h3>${due.map((s) => `<p><b>${esc(s.surname)}</b>${s.profiles == null ? '' : `, ${fmtNum(s.profiles)} profiles`} ${bannerButtons('ons', s.surname)}</p>`).join('')}</div>`;
+  if (!due.length) return `${theme}<div class="box"><h3>Scheduled for ${esc(formatDate(target))}</h3><p>No surname has this date yet. Pick one from the list below.</p></div>`;
+  return `${theme}<div class="box green"><h3>Scheduled for ${esc(formatDate(target))}</h3>${due.map((s) => `<p><b>${esc(s.surname)}</b>${s.profiles == null ? '' : `, ${fmtNum(s.profiles)} profiles`} ${bannerButtons('ons', s.surname)}</p>`).join('')}</div>`;
 }
 
 function onsControls() {
@@ -501,12 +503,20 @@ function cemeteriesTable() {
 
 // ------------------------------------------------------------------------------------------------------------ planning week
 
+/** Abby's theme, sponsor, and question for the planning week, so they are seen before picking on any tab. */
+function weekThemeHtml() {
+  if (!data.themes) return '';
+  const rows = [...new Set(TABS.flatMap((k) => themeMatches(data.themes.rows, state.target[k])))];
+  if (!rows.length) return `<div class="mt-1">Abby's schedule has no theme for this week yet.</div>`;
+  return rows.map((row) => `<div class="mt-1">${themeLines(row).join(' · ')}${row.precision === 'week' ? '' : ` <span class="sp-muted">${esc(formatRange(row.start, row.end))}${PRECISION_NOTE[row.precision]}</span>`}</div>`).join('');
+}
+
 function renderWeek() {
   const fri = addDays(state.monday, 4);
   const days = TABS.slice().sort((a, b) => WEEKDAYS[a] - WEEKDAYS[b]).map((k) => `${esc(formatShort(state.target[k]))} ${esc(VIEWS[k].short)}`).join(' · ');
   const thisWeek = planningMonday(TODAY);
   $('#Week').innerHTML = `<div class="sp-week"><div><b>Planning week: ${esc(formatRange(state.monday, fri))}</b>
-    <span class="sp-muted">${days}</span></div>
+    <span class="sp-muted">${days}</span>${weekThemeHtml()}</div>
     <div class="sp-weekbtns"><button type="button" class="btn btn-secondary btn-sm" data-week="-1">Previous week</button>
     <button type="button" class="btn btn-secondary btn-sm" data-week="1">Next week</button>
     ${state.monday === thisWeek ? '' : '<button type="button" class="btn btn-secondary btn-sm" data-week="0">Back to the planning week</button>'}</div></div>

@@ -340,6 +340,10 @@ function applyChange(change) {
     return { label: change.label, from: change.from, to: change.to };
   }
   var sheet = SpreadsheetApp.openById(CONFIG.scheduleSheetId).getSheetByName(change.sheet);
+  // A tab can end at its last used column, and a cell past that edge cannot be written, so the tab is widened first.
+  var column = change.cell.replace(/[0-9]+$/, '').split('').reduce(function (n, letter) { return n * 26 + letter.charCodeAt(0) - 64; }, 0);
+  var width = sheet.getMaxColumns();
+  if (column > width) sheet.insertColumnsAfter(width, column - width);
   var cell = sheet.getRange(change.cell);
   cell.setValue(change.value);
   SpreadsheetApp.flush();
