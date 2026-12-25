@@ -174,7 +174,7 @@ import { currentSurname, lookupCategorySurnames, topSurnames } from '../js/wtplu
 import { joinList, surnamesLine } from '../js/g2g.js';
 
 test('currentSurname takes the name on the stone, not the birth name, and skips placeholders', () => {
-  assert.equal(currentSurname('Mary Ann (Smith) Jones'), 'Jones');
+  assert.equal(currentSurname('Mary Ann Jones (Smith)', 'Smith-1'), 'Jones');
   assert.equal(currentSurname('John Henry Moore Jr.'), 'Moore');
   assert.equal(currentSurname('William Davis, Sr'), 'Davis');
   assert.equal(currentSurname('George Brown III'), 'Brown');
@@ -185,10 +185,10 @@ test('currentSurname takes the name on the stone, not the birth name, and skips 
   assert.equal(currentSurname(''), '');
 });
 
-const NAMES_CSV = (names) => ['"WikiTree ID";"FullName";"Birth Date Txt"', ...names.map((n, i) => `"X-${i}";"${n}";""`)].join('\n');
+const NAMES_CSV = (names) => ['"WikiTree ID";"FullName";"Birth Date Txt"', ...names.map((n, i) => `"${(/\(([^)]*)\)/.exec(n) || [0, n.split(' ').pop()])[1]}-${i}";"${n}";""`)].join('\n');
 
 test('topSurnames: most profiles first, ties alphabetical, capped at five, placeholders left out', () => {
-  const names = ['A Smith', 'B Smith', 'C Smith', 'D (Smith) Martinez', 'E Martinez', 'F Moore', 'G Moore', 'H Davis', 'I Adams', 'J Unknown', 'K Unknown', 'L Unknown', 'M Unknown', 'N Zane'];
+  const names = ['A Smith', 'B Smith', 'C Smith', 'D Martinez (Smith)', 'E Martinez', 'F Moore', 'G Moore', 'H Davis', 'I Adams', 'J Unknown', 'K Unknown', 'L Unknown', 'M Unknown', 'N Zane'];
   const r = topSurnames(NAMES_CSV(names));
   assert.equal(r.ok, true);
   assert.deepEqual(r.surnames, [
@@ -435,4 +435,24 @@ test('locationTag knows a "Town, State" place is in the United States, so a colo
   assert.deepEqual(locationTag(['Fort Randolph, Virginia']), { tag: 'virginia', project: 'Virginia' });
   assert.deepEqual(locationTag(['Erie, Pennsylvania', 'Pennsylvania Colony']), { tag: 'united_states', project: 'United States' });
   assert.deepEqual(locationTag(['Tbilisi, Georgia']), { tag: 'tbilisi', project: '' }, 'Georgia alone is not taken as the US state');
+});
+
+test('currentSurname: letters after a name and royal titles are not surnames (names as WikiTree+ sends them)', () => {
+  const cases = [
+    ['William 1st Duke of Newcastle upon Tyne Cavendish KG KB PC', 'Cavendish-6', 'Cavendish'],
+    ['Thomas Richardson MP', 'Richardson-993', 'Richardson'],
+    ['Brian Duppa DD, KG', 'Duppa-5', 'Duppa'],
+    ['Allen Apsley M.P.', 'Apsley-19', 'Apsley'],
+    ['John of England (Plantagenet)', 'Plantagenet-222', 'Plantagenet'],
+    ['Henry Henry IV King of England of England (Lancaster) KG aka Plantagenet', 'Lancaster-434', 'Lancaster'],
+    ['Elizabeth Caroline of Great Britain (Hannover)', 'Hannover-53', 'Hannover'],
+    ['Margaret Countess of Lennox Stuart (Douglas)', 'Douglas-65', 'Stuart'],
+    ['George Earl of Douglas Douglas KT', 'Douglas-9', 'Douglas'],
+    ['Edward of Woodstock', 'Woodstock-1', ''],
+    ['Edward George Lytton 1st Baron Lytton Bulwer-Lytton PC', 'Bulwer-Lytton-14', 'Bulwer-Lytton'],
+    ['Anna Van Orden', 'Van_Orden-3', 'Van Orden'],
+    ['John (Jack) Smith', 'Smith-4', 'Smith'],
+    ['Mary (Polly) Jones (Brown)', 'Brown-2', 'Jones'],
+  ];
+  for (const [name, id, want] of cases) assert.equal(currentSurname(name, id), want, name);
 });

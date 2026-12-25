@@ -4,6 +4,10 @@ Versions are `0.x` while the page is being tried out. The current version is sho
 `VERSION` and `RELEASED` in `js/config.js`, `version` in `package.json`, and add an entry here (a test checks they agree).
 Documentation-only changes (README) don't get a new version.
 
+## 0.8.9 (2026-12-25)
+
+- **Top surnames no longer include letters after a name or royal titles.** A cemetery look-up such as Westminster Abbey listed MP, KG, PC, and England as surnames. It now takes the birth surname from the WikiTree ID when the name never changed, and for a royal "of England".
+
 ## 0.8.8 (2026-12-24)
 
 - **The planning week box at the top shows that week's theme**, project sponsor, and Question of the Week from Abby's schedule, so they are visible on every tab.

@@ -206,29 +206,45 @@ export async function lookupCategory(name, fetchFn = (...args) => fetch(...args)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// The most common surnames in a cemetery category, by the name each person was known by at death (as on most stones), taken from
-// the profile's full name: "Mary (Smith) Jones" counts as Jones. Placeholder names are skipped. Only the surnames and counts are kept.
+// The most common surnames in a cemetery category, by the name each person was known by at death (as on most stones).
+// WikiTree+ sends one full name, written "First Current (Birth) KG aka Others", and every WikiTree ID starts with the birth
+// surname. Letters after a name (KG, MP, FRS) and titles such as "of England" are not surnames. Placeholder names are
+// skipped. Only the surnames and counts are kept.
 
 const SUFFIX = /,?\s+(Jr\.?|Sr\.?|II|III|IV|V)$/i;
 const PLACEHOLDER = new Set(['unknown', 'anonymous', 'unnamed', 'nn', 'n.n.', 'n.n', '-', '?', '_']);
+const ENDS_IN_A_REALM = /(^|\s)of (?:the |Great )?\S+$/i; // "Queen of England", "of Scots", "of Great Britain"
 
-/** The current last name from a WikiTree full name ("Mary Ann (Smith) Jones Jr." -> "Jones"); empty for a one-word or placeholder name. */
-export function currentSurname(fullName) {
-  const name = String(fullName || '').replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim().replace(SUFFIX, '').trim();
+const usableSurname = (s) => (s && !PLACEHOLDER.has(s.toLowerCase()) && !/^of /i.test(s) ? s : '');
+
+/** The current last name of a WikiTree+ full name; empty for a one-word or placeholder name, or a royal title. */
+export function currentSurname(fullName, id = '') {
+  const text = String(fullName || '').replace(/\s+/g, ' ').trim();
+  const birth = String(id || '').trim().replace(/-\d+$/, '').replace(/_/g, ' ');
+  // "(Birth)" is written only when the current surname differs. Any other parentheses, such as a nickname, are dropped.
+  const mark = birth ? text.toLowerCase().indexOf(`(${birth.toLowerCase()})`) : -1;
+  const name = (mark < 0 ? text : text.slice(0, mark)).replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').replace(/\saka\s.*$/i, '').trim().replace(SUFFIX, '').trim();
   const parts = name.split(' ');
   if (parts.length < 2) return '';
-  const last = parts[parts.length - 1];
-  return PLACEHOLDER.has(last.toLowerCase()) ? '' : last;
+  if (birth && mark < 0) {
+    // Never changed, so the ID has it exactly, whatever letters follow it. "Edward of Woodstock" alone is no surname.
+    const asTitle = new RegExp(`(^|\\s)of (?:the |Great )?${birth.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'giu');
+    const rest = text.replace(asTitle, '');
+    return rest !== text && !rest.toLowerCase().includes(birth.toLowerCase()) ? '' : usableSurname(birth);
+  }
+  if (birth && ENDS_IN_A_REALM.test(name)) return usableSurname(birth);
+  return usableSurname(parts[parts.length - 1]);
 }
 
 /** The top surnames in a WikiTree+ web-csv answer, most profiles first, ties alphabetical: [{ surname, count }]. */
 export function topSurnames(csvText, limit = 5) {
   const rows = parseCsv(csvText);
   const at = (rows[0] || []).indexOf('FullName');
+  const idAt = (rows[0] || []).indexOf('WikiTree ID');
   if (at < 0) return { ok: false, error: 'WikiTree+ sent a table this page does not recognize.' };
   const counts = new Map();
   for (const row of rows.slice(1)) {
-    const surname = currentSurname(row[at]);
+    const surname = currentSurname(row[at], idAt >= 0 ? row[idAt] : '');
     if (surname) counts.set(surname, (counts.get(surname) || 0) + 1);
   }
   const top = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, limit).map(([surname, count]) => ({ surname, count }));
