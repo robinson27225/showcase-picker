@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanAddress, createSession, signIn, LOGIN_URL } from '../js/login.js';
+import { browserStorage, cleanAddress, createSession, signIn, LOGIN_URL } from '../js/login.js';
 
 const memory = () => { const m = {}; return { getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: (k) => { delete m[k]; }, m }; };
 const here = (url) => { const u = new URL(url); return { href: u.href, search: u.search }; };
@@ -61,6 +61,43 @@ test('ask: sends the token; a "sign in again" answer forgets it; signOut forgets
   assert.equal(storage.getItem('showcase-picker.login.v1'), null);
 });
 
+test('signOut: clears this browser at once and asks the backend to cancel the token, even when the backend cannot be reached', async () => {
+  for (const reply of [{ ok: true }, { ok: false, network: true, error: 'no connection' }]) {
+    const storage = memory();
+    storage.setItem('showcase-picker.login.v1', JSON.stringify({ token: 'tok-1', id: 'Wall-7415' }));
+    const sent = [];
+    const s = createSession(storage, async (p) => { sent.push(p); return reply; });
+    const done = s.signOut();
+    assert.equal(s.signedIn, false, 'signed out before the backend answers');
+    assert.equal(storage.getItem('showcase-picker.login.v1'), null);
+    assert.deepEqual(await done, reply);
+    assert.deepEqual(sent, [{ action: 'logout', token: 'tok-1' }]);
+  }
+});
+
+test('signOut: sends nothing when nobody is signed in', async () => {
+  const s = createSession(memory(), async () => { throw new Error('should not call'); });
+  assert.equal(await s.signOut(), null);
+});
+
+test('browserStorage: uses the storage of this tab, deletes the sign-in older versions left in localStorage, and leaves other saved items alone', () => {
+  const localStorage = memory();
+  const sessionStorage = memory();
+  localStorage.setItem('showcase-picker.login.v1', '{"token":"old","id":"a"}');
+  localStorage.setItem('showcase-picker.other', 'keep me');
+  globalThis.window = { localStorage, sessionStorage };
+  try {
+    assert.equal(browserStorage(), sessionStorage);
+    assert.deepEqual(localStorage.m, { 'showcase-picker.other': 'keep me' });
+    globalThis.window = { get localStorage() { throw new Error('blocked'); }, get sessionStorage() { throw new Error('blocked'); } };
+    const standIn = browserStorage();
+    standIn.setItem('a', 1);
+    assert.equal(standIn.getItem('a'), '1');
+  } finally {
+    delete globalThis.window;
+  }
+});
+
 test('a broken or empty stored value is no sign-in', () => {
   for (const bad of ['not json', '{"token":""}', '{}', 'null']) {
     const storage = memory();
@@ -76,5 +113,5 @@ test('signIn posts to WikiTree with the app name and where to come back to, and 
   assert.equal(doc.form.action, LOGIN_URL);
   assert.equal(doc.form.method, 'POST');
   assert.equal(doc.form.submitted, true);
-  assert.deepEqual(Object.fromEntries(doc.form.children.map((c) => [c.name, c.value])), { appId: 'ShowcasePicker', action: 'clientLogin', returnURL: 'https://x.test/index.html?tab=ops' });
+  assert.deepEqual(Object.fromEntries(doc.form.children.map((c) => [c.name, c.value])), { appId: 'showcasepicker', action: 'clientLogin', returnURL: 'https://x.test/index.html?tab=ops' });
 });

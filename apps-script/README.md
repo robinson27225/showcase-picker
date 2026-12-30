@@ -98,7 +98,7 @@ Send Claude the Web app URL. It goes into `js/config.js` as `BACKEND_URL`, and y
 - **New Trello key or token:** change the two properties.
 - **New code from Claude:** paste the new `ShowcasePicker.gs` over the old one, then **Deploy**, **Manage deployments**, the pencil, **Version: New version**, **Deploy**.
   The web address stays the same.
-- **Signed in a long time:** a sign-in lasts six hours, then the page asks to sign in again.
+- **Signed in a long time:** a sign-in lasts two hours, or until the tab closes, then the page asks to sign in again.
 
 ## What was and was not tested
 

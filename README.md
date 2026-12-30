@@ -103,7 +103,7 @@ not a study, and is skipped.
 **Continents.** The One Place tab shows the continent of each study and suggests one when the week has no theme. The refresh may
 set `continent` on each card (the best answer, since it can read the place). When it does not, the continent comes from
 WikiTree+'s record of the study's category (`https://plus.wikitree.com/Categories/CIBOnePlaceStudy.json`): the words of its location,
-then its coordinates. The live backend downloads that file (about 0.6 MB, with the AppID `ShowcasePicker`) once per refresh. The
+then its coordinates. The live backend downloads that file (about 0.6 MB, with the AppID `showcasepicker`) once per refresh. The
 export tool uses it when it is saved as `data/raw/cib-one-place-study.json`. Only when WikiTree+ has no record does the page fall
 back to the place name and Space link word lists (`js/regions.js`). Next-up studies that still cannot be placed are listed as
 data warnings. The coordinate rule is boxes, not borders, so a few border places (the Caucasus, Greek islands off Turkey, the
@@ -203,8 +203,8 @@ The backend lives in `apps-script/` and its setup steps (about 20 minutes, once)
 - **Login.** **Sign in with WikiTree**, the way the Challenge Kit and the Marathon Kit do it (v0.8.5; it replaced the shared code). WikiTree's own
   sign-in page sends the browser back with a one-time code, the backend asks WikiTree whose it is, and lets in only a WikiTree ID on its list
   (`js/team.js`): the WikiTree Team, Azure, and the helpers Azure named (Macklem-13, Wall-7415, Tucker-11084, Craig-4574, Astle-368, Anonymous-4919,
-  and Dodge-4214). The page never sees a password; it keeps only a sign-in token in this browser's storage for up to six hours, and the G2G page
-  shares it. **Sign out** forgets it. To let someone in, add their WikiTree ID to `js/team.js`, run `npm run script`, paste the new
+  and Dodge-4214). The page never sees a password; it keeps only a sign-in token in this browser tab for up to two hours, and the G2G page
+  shares it when opened from the picker. Closing the tab forgets it, and **Sign out** also cancels it on the backend. To let someone in, add their WikiTree ID to `js/team.js`, run `npm run script`, paste the new
   `ShowcasePicker.gs` into Apps Script, and deploy a new version.
 - **Refresh now.** Reads the sheets and Trello again (about ten seconds). Without a press, data up to six hours old is reused. The page shows how
   old the live data is. With no backend address in `js/config.js`, the page shows the data file it was given and says live refresh is off.

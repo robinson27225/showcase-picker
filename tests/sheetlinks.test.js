@@ -84,12 +84,12 @@ test('findSheetRow: a project row also gives the alt text, the page\'s join sent
   assert.deepEqual(findSheetRow('cemeteries', CSH, '2026-12-11').extra, {}, 'only the project tab has these columns');
 });
 
-import { fetchJoinLinks, findJoinLinks, g2gLink } from '../js/sheetlinks.js';
+import { fetchJoinLinks, findJoinLinks, g2gPostLink } from '../js/sheetlinks.js';
 
-test('g2gLink: a link or a post number, as the standard address; nothing else', () => {
+test('g2gPostLink: a link or a post number, as the standard address; nothing else', () => {
   const want = 'https://www.wikitree.com/g2g/1518087';
-  for (const v of ['1518087', ' https://www.wikitree.com/g2g/1518087 ', 'http://wikitree.com/g2g/1518087', 'www.wikitree.com/g2g/1518087/join-the-project', `${want}?show=1`]) assert.equal(g2gLink(v), want, v);
-  for (const v of ['', 'soon', 'https://example.com/g2g/1518087', 'https://www.wikitree.com/wiki/Project:Cemeterist', '12', '1518087 old']) assert.equal(g2gLink(v), '', v);
+  for (const v of ['1518087', ' https://www.wikitree.com/g2g/1518087 ', 'http://wikitree.com/g2g/1518087', 'www.wikitree.com/g2g/1518087/join-the-project', `${want}?show=1`]) assert.equal(g2gPostLink(v), want, v);
+  for (const v of ['', 'soon', 'https://example.com/g2g/1518087', 'https://www.wikitree.com/wiki/Project:Cemeterist', '12', '1518087 old']) assert.equal(g2gPostLink(v), '', v);
 });
 
 test('findJoinLinks: rows by showcase (CSH is the cemeteries), empty and PSH rows ignored, a bad cell reported', () => {

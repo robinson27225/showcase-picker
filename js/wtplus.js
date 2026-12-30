@@ -8,7 +8,7 @@
 import { isProjectProfile } from './config.js';
 import { parseCsv } from './csv.js';
 
-const PLUS = 'https://plus.wikitree.com/function/WTWebProfileSearch/ShowcasePicker';
+const PLUS = 'https://plus.wikitree.com/function/WTWebProfileSearch/showcasepicker';
 const MAX_ROWS = 30000; // about 6 MB of CSV; a bigger group is counted but not summarized. WikiTree+ sends 5,000 unless both sizes are given.
 const CSV_SIZE = `exportname=web-csv&MaxProfiles=${MAX_ROWS}&PageSize=${MAX_ROWS}`;
 
@@ -149,7 +149,7 @@ export async function lookupCoordinators(surname, fetchFn = (...args) => fetch(.
   const slug = String(surname || '').trim().replace(/\s+/g, '_').toUpperCase();
   if (!slug) return { ok: false, coordinators: [], error: 'Type the surname first.' };
   try {
-    const res = await fetchFn(`${GENEALOGY}${encodeURIComponent(slug)}?appId=ShowcasePicker`); // App Policies: a page request names the app
+    const res = await fetchFn(`${GENEALOGY}${encodeURIComponent(slug)}?appId=showcasepicker`); // App Policies: a page request names the app
     // A bot check answers 202 with no coordinator on it, which must not read as "this study has none".
     if (!res.ok || (res.status && res.status !== 200)) return { ok: false, coordinators: [], error: 'WikiTree did not answer for the coordinator. Type the leaders in by hand.' };
     return { ok: true, coordinators: parseCoordinators(await res.text()) };
@@ -162,7 +162,7 @@ export async function lookupCoordinators(surname, fetchFn = (...args) => fetch(.
 // A cemetery category: how many profiles are in it, and the cemetery's own Space page if its category info box names one.
 // Both come from WikiTree+'s category search (WTCatSearch), which reads the CategoryInfoBox of each category.
 
-const CATS = 'https://plus.wikitree.com/function/WTCatSearch/ShowcasePicker.json';
+const CATS = 'https://plus.wikitree.com/function/WTCatSearch/showcasepicker.json';
 
 /** A category name in one form for comparing: "Fairmont Cemetery, Raton" and "Fairmont_Cemetery,_Raton" are the same. */
 export function categoryKey(name) {
@@ -282,7 +282,7 @@ export async function lookupCategorySurnames(name, fetchFn = (...args) => fetch(
 // The location tag for a cemetery post: the most specific place above the cemetery that has a geographical WikiTree project,
 // using the G2G tag that project names (Help:Projects and each project page, read 6 December 2026); otherwise the country.
 
-const CIB = 'https://plus.wikitree.com/function/WTCatCIBSearch/ShowcasePicker.json';
+const CIB = 'https://plus.wikitree.com/function/WTCatCIBSearch/showcasepicker.json';
 
 // Place name (lower case) -> [G2G tag, project]. US states only count inside the United States (Georgia is also a country).
 const US_STATE_PROJECTS = {
@@ -416,7 +416,7 @@ export function variantPages(kind, name) {
 
 // The API gives a page's text ("bio") only when all fields are asked for (fields=*); naming it alone returns nothing.
 async function apiProfile(page, fetchFn) {
-  const res = await fetchFn(`${API}?action=getProfile&appId=ShowcasePicker&key=${encodeURIComponent(page)}&fields=*`);
+  const res = await fetchFn(`${API}?action=getProfile&appId=showcasepicker&key=${encodeURIComponent(page)}&fields=*`);
   if (!res.ok) throw new Error('not ok');
   const json = await res.json();
   const row = Array.isArray(json) ? json[0] : null;

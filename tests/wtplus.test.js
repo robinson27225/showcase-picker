@@ -52,7 +52,7 @@ test('lookupFacts: asks for the count first, then the table, one at a time', asy
   assert.deepEqual(r, { ok: true, found: 5, earliest: 1612, countries: ['Scotland', 'Canada', 'United States'], places: ['Scotland', 'Ontario'], surnames: [], partial: false });
   assert.equal(urls.length, 2);
   assert.match(urls[1], /MaxProfiles=30000&PageSize=30000/, 'WikiTree+ sends only 5,000 rows unless both sizes are given');
-  assert.ok(urls[0].includes('/ShowcasePicker.json') && urls[0].includes(encodeURIComponent('LastNameAtBirth="MacFarlane"')));
+  assert.ok(urls[0].includes('/showcasepicker.json') && urls[0].includes(encodeURIComponent('LastNameAtBirth="MacFarlane"')));
   assert.ok(urls[1].includes('.csv'));
 });
 
@@ -125,9 +125,9 @@ test('lookupCoordinators asks for the upper-case surname page and never throws',
   const urls = [];
   const ok = await lookupCoordinators('Dew', async (u) => { urls.push(u); return { ok: true, text: async () => PAGE }; });
   assert.deepEqual(ok, { ok: true, coordinators: [{ id: 'Dew-255', name: 'Melissa (Dew) Daniel' }] });
-  assert.deepEqual(urls, ['https://www.wikitree.com/genealogy/DEW?appId=ShowcasePicker']);
+  assert.deepEqual(urls, ['https://www.wikitree.com/genealogy/DEW?appId=showcasepicker']);
   assert.equal((await lookupCoordinators('Mac Farlane', async (u) => { urls.push(u); return { ok: true, text: async () => '' }; })).coordinators.length, 0);
-  assert.ok(urls[1].endsWith('/MAC_FARLANE?appId=ShowcasePicker'));
+  assert.ok(urls[1].endsWith('/MAC_FARLANE?appId=showcasepicker'));
   for (const f of [async () => { throw new Error('x'); }, async () => ({ ok: false, status: 404 }), async () => ({ ok: true, status: 202, text: async () => '' })]) assert.equal((await lookupCoordinators('Dew', f)).ok, false);
   assert.equal((await lookupCoordinators('', async () => assert.fail('no request'))).ok, false);
 });
@@ -213,7 +213,7 @@ test('lookupCategorySurnames: count first, then the table, one at a time; only s
   const r = await lookupCategorySurnames('Category: Fairmont Cemetery, Raton, New Mexico', fetchFn);
   assert.deepEqual(r, { ok: true, surnames: [{ surname: 'Smith', count: 2 }, { surname: 'Jones', count: 1 }], found: 4, partial: false });
   assert.equal(urls.length, 2);
-  assert.ok(urls.every((u) => u.includes('/ShowcasePicker.')), 'the stable AppID');
+  assert.ok(urls.every((u) => u.includes('/showcasepicker.')), 'the stable AppID');
   assert.ok(decodeURIComponent(urls[0]).includes('CategoryFull="Fairmont_Cemetery,_Raton,_New_Mexico"'));
 });
 
@@ -284,7 +284,7 @@ test('lookupCemeteryPlaces: reads the exact category, drops the ", Cemeteries" e
   const r = await lookupCemeteryPlaces('Category:Fairmont_Cemetery,_Raton,_New_Mexico', async (url) => { urls.push(url); return { ok: true, json: async () => answer }; });
   assert.deepEqual(r, { ok: true, places: ['Raton, New Mexico', 'Colfax County, New Mexico', 'Colfax County, New Mexico', 'New Mexico', 'United States'] });
   assert.equal(urls.length, 1);
-  assert.match(urls[0], /WTCatCIBSearch\/ShowcasePicker\.json\?Query=Fairmont%20Cemetery%2C%20Raton%2C%20New%20Mexico&cib=cemetery$/);
+  assert.match(urls[0], /WTCatCIBSearch\/showcasepicker\.json\?Query=Fairmont%20Cemetery%2C%20Raton%2C%20New%20Mexico&cib=cemetery$/);
   assert.deepEqual(await lookupCemeteryPlaces('Nowhere', async () => ({ ok: true, json: async () => ({ response: { categories: [] } }) })), { ok: true, places: [] });
   assert.equal((await lookupCemeteryPlaces('X', async () => { throw new Error('offline'); })).ok, false);
   assert.equal((await lookupCemeteryPlaces('X', async () => ({ ok: false }))).ok, false);

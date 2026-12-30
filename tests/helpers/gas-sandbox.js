@@ -67,6 +67,7 @@ export function sandbox({ props = SECRETS, tabs = fixtureTabs(), trelloStatus = 
   const calls = { trello: [], fetch: 0, plus: [], wikitree: [] };
   const logs = [];
   const cacheStore = new Map();
+  const cacheSeconds = new Map(); // how long each entry was asked to be kept (the stand-in never expires one)
   if (signedIn) cacheStore.set(`in:${TOKEN}`, 'Robinson-27225');
   const cacheLimit = (value) => {
     if (String(value).length > 100000) throw new Error('Argument too large: value');
@@ -118,7 +119,7 @@ export function sandbox({ props = SECRETS, tabs = fixtureTabs(), trelloStatus = 
       getScriptCache: () => ({
         get: (k) => (cacheStore.has(k) ? cacheStore.get(k) : null),
         getAll: (keys) => Object.fromEntries(keys.filter((k) => cacheStore.has(k)).map((k) => [k, cacheStore.get(k)])),
-        put: (k, v) => { cacheLimit(v); cacheStore.set(k, String(v)); },
+        put: (k, v, seconds) => { cacheLimit(v); cacheStore.set(k, String(v)); cacheSeconds.set(k, seconds); },
         putAll: (obj) => Object.entries(obj).forEach(([k, v]) => { cacheLimit(v); cacheStore.set(k, String(v)); }),
         remove: (k) => cacheStore.delete(k),
         removeAll: (keys) => keys.forEach((k) => cacheStore.delete(k)),
@@ -176,6 +177,6 @@ export function sandbox({ props = SECRETS, tabs = fixtureTabs(), trelloStatus = 
     return out.text;
   };
   const post = (body) => JSON.parse(postRaw(JSON.stringify(body)));
-  return { post, postRaw, calls, tabs, cacheStore, sent, logs, run: (name) => ctx[name]() };
+  return { post, postRaw, calls, tabs, cacheStore, cacheSeconds, sent, logs, run: (name) => ctx[name]() };
 }
 

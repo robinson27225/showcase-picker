@@ -6,8 +6,8 @@
 // Placeholder names come from the templates in the Social Scheduler (src/templates.ts) and, for the Cemetery
 // Showcase, from the "Fill from sheet" plan (CEMETERY, N, CATEGORY URL). If a template is renamed there, rename it here.
 
-const VERSION = '0.8.9';
-const RELEASED = '2026-12-25';
+const VERSION = '0.8.10';
+const RELEASED = '2026-12-30';
 
 // The web address of the deployed Apps Script backend (ends in /exec). Leave it empty to switch live refresh and saving picks off: the page then
 // shows the data in data/data.js. It is an address, not a secret.
@@ -1212,7 +1212,8 @@ function onTeamList(id) {
 //
 // What it does, and only this:
 //   action "login"    the page passes on the one-time code WikiTree gave the browser; this script asks WikiTree who it is, checks the
-//                     WikiTree ID against the list in js/team.js, and gives back a sign-in token (kept six hours).
+//                     WikiTree ID against the list in js/team.js, and gives back a sign-in token (kept two hours).
+//   action "logout"   cancels the sign-in token, so it cannot be used again.
 //   action "ping"     checks the sign-in.
 //   action "data"     returns the data the page uses, from a cache when it is under CACHE_SECONDS old.
 //   action "refresh"  reads the sheets and Trello again and returns the fresh data.
@@ -1234,9 +1235,9 @@ var CONFIG = {
   dueHour: 9,
   cacheSeconds: 21600,
   cacheChunk: 30000,
-  signedInSeconds: 21600, // six hours, the longest Google keeps a cache entry
+  signedInSeconds: 7200, // two hours (Google keeps a cache entry six hours at most)
   wikiTreeApi: 'https://api.wikitree.com/api.php',
-  wikiTreeAppId: 'ShowcasePicker',
+  wikiTreeAppId: 'showcasepicker',
 };
 
 // ------------------------------------------------------------------------------------------------------------ web app
@@ -1281,6 +1282,9 @@ function handle(body) {
   var denied = checkSignIn(body.token);
   if (denied) return denied;
   switch (body.action) {
+    case 'logout':
+      CacheService.getScriptCache().remove('in:' + body.token);
+      return { ok: true };
     case 'ping':
       return { ok: true, version: CONFIG.version };
     case 'data':
@@ -1448,7 +1452,7 @@ function placePlusInfo() {
   var lookup = function (key) {
     if (index === null) {
       try {
-        var res = UrlFetchApp.fetch('https://plus.wikitree.com/Categories/CIBOnePlaceStudy.json?appID=ShowcasePicker', { muteHttpExceptions: true });
+        var res = UrlFetchApp.fetch('https://plus.wikitree.com/Categories/CIBOnePlaceStudy.json?appID=showcasepicker', { muteHttpExceptions: true });
         if (res.getResponseCode() !== 200) throw new Error('HTTP ' + res.getResponseCode());
         index = placeIndexFromGeoJson(JSON.parse(res.getContentText()));
       } catch (err) {

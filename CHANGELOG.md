@@ -4,6 +4,14 @@ Versions are `0.x` while the page is being tried out. The current version is sho
 `VERSION` and `RELEASED` in `js/config.js`, `version` in `package.json`, and add an entry here (a test checks they agree).
 Documentation-only changes (README) don't get a new version.
 
+## 0.8.10 (2026-12-30)
+
+- **Sign out now cancels the sign-in on the backend too.** Before, it was only erased from the browser and ran out by itself later.
+- **A sign-in belongs to one browser tab and lasts two hours** (it was the whole browser and six hours). Closing the tab ends it. The G2G page is still signed in when you open it from the picker. Everyone signs in once more after this update; saved picks and G2G drafts are kept.
+- **The "Make the G2G post" button is back on each pick.** Two parts of the page used the same name for different things, which left the button's link empty, so it was not shown. The build now stops when that happens. The G2G page it opens is already signed in.
+- **The app ID sent to WikiTree and WikiTree+ is now all lowercase** (`showcasepicker`).
+- **The backend needs the new `ShowcasePicker.gs`** (paste it over the old one and deploy a new version) before the page files are uploaded: `js/app.bundle.js` and `js/g2g.bundle.js`.
+
 ## 0.8.9 (2026-12-25)
 
 - **Top surnames no longer include letters after a name or royal titles.** A cemetery look-up such as Westminster Abbey listed MP, KG, PC, and England as surnames. It now takes the birth surname from the WikiTree ID when the name never changed, and for a royal "of England".

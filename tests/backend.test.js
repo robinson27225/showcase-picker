@@ -34,9 +34,25 @@ test('login: WikiTree says whose one-time code it is, and a WikiTree ID on the l
   assert.equal(r.id, 'Wall-7415');
   assert.match(r.token, /^[\w-]{40,}$/);
   assert.equal(s.calls.wikitree[0].action, 'clientLogin');
-  assert.equal(s.calls.wikitree[0].appId, 'ShowcasePicker');
+  assert.equal(s.calls.wikitree[0].appId, 'showcasepicker');
   assert.equal(s.post({ action: 'ping', token: r.token }).ok, true);
   assert.equal(s.post({ action: 'data', token: r.token }).ok, true);
+});
+
+test('login: a sign-in is kept two hours', () => {
+  const s = sandbox({ signedIn: false });
+  const r = s.post({ action: 'login', authcode: 'ok-Wall-7415' });
+  assert.equal(s.cacheSeconds.get(`in:${r.token}`), 7200);
+});
+
+test('logout: cancels that token and nobody else\'s; a made-up token is refused', () => {
+  const s = sandbox({ signedIn: false });
+  const one = s.post({ action: 'login', authcode: 'ok-Wall-7415' }).token;
+  const two = s.post({ action: 'login', authcode: 'ok-Dodge-4214' }).token;
+  assert.equal(s.post({ action: 'logout', token: 'x'.repeat(40) }).signedOut, true);
+  assert.deepEqual(s.post({ action: 'logout', token: one }), { ok: true });
+  for (const action of ['ping', 'data', 'refresh', 'pick', 'g2gid', 'logout']) assert.equal(s.post({ action, token: one }).signedOut, true, action);
+  assert.equal(s.post({ action: 'ping', token: two }).ok, true);
 });
 
 test('login: a WikiTree ID that is not on the list, a code WikiTree refuses, and a badly shaped code are all turned away', () => {
@@ -101,7 +117,7 @@ test('continents: WikiTree+ is asked only when needed, once per refresh, and a f
   const s = sandbox();
   const first = s.post({ action: 'data', token });
   assert.equal(s.calls.plus.length, 1);
-  assert.match(s.calls.plus[0], /^https:\/\/plus\.wikitree\.com\/Categories\/CIBOnePlaceStudy\.json\?appID=ShowcasePicker$/);
+  assert.match(s.calls.plus[0], /^https:\/\/plus\.wikitree\.com\/Categories\/CIBOnePlaceStudy\.json\?appID=showcasepicker$/);
   const by = Object.fromEntries(first.data.ops.places.map((p) => [p.name, p.continent]));
   assert.equal(by['Porto, Norte'], 'Europe');
   assert.equal(by['Kilmarnock, Ayrshire'], 'Europe');

@@ -48,7 +48,7 @@ const norm = (s) => String(s || '').trim().toLowerCase();
 const csvUrl = (tab) => `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent(tab)}`;
 
 /** A G2G post typed as its link or as its number alone, as the standard address; '' for anything else. */
-export function g2gLink(value) {
+export function g2gPostLink(value) {
   const id = g2gId(value);
   return id ? `https://www.wikitree.com/g2g/${id}` : '';
 }
@@ -69,7 +69,7 @@ export function findJoinLinks(csvText) {
     const kind = JOIN_ROWS[norm(row[kindAt])];
     const value = String(row[linkAt] || '').trim();
     if (!kind || !value) continue;
-    if (g2gLink(value)) links[kind] = g2gLink(value);
+    if (g2gPostLink(value)) links[kind] = g2gPostLink(value);
     else bad[kind] = value;
   }
   return { ok: true, links, bad };

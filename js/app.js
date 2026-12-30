@@ -575,11 +575,14 @@ function customForm(kind) {
     <p class="sp-muted">Use this for a study prepared after the last refresh, or a different pick. The link is built from the name if you leave it empty, so check that it opens.</p></details>`;
 }
 
-/** "Make the G2G post": opens the G2G post page with the form filled in from the pick. Empty when the pick is not in the data. */
+/**
+ * "Make the G2G post": opens the G2G post page with the form filled in from the pick. Empty when the pick is not in the data.
+ * rel="opener" (it is our own page) makes the browser copy this tab's sign-in to the new tab; with "noopener" it would ask for a sign-in again.
+ */
 function g2gButton(kind, c, small = true) {
   const item = itemForChoice(kind, c);
   const href = item ? g2gLink(kind, item) : '';
-  return href ? `<a class="btn btn-secondary${small ? ' btn-sm' : ''}" href="${esc(href)}" target="_blank" rel="noopener" title="Opens the G2G post page with this pick filled in">Make the G2G post</a>` : '';
+  return href ? `<a class="btn btn-secondary${small ? ' btn-sm' : ''}" href="${esc(href)}" target="_blank" rel="opener" title="Opens the G2G post page with this pick filled in">Make the G2G post</a>` : '';
 }
 
 /** The region of a cemetery pick: the candidate list's, or the one chosen on the typed-in form; '' when it is not known. */
@@ -880,7 +883,7 @@ async function copyWeekRows(rows) {
 // ------------------------------------------------------------------------------------------------------------ backend
 // The Apps Script backend (apps-script/) reads the sheets and Trello live and writes picks back. You sign in with WikiTree (the way the
 // Challenge Kit does): WikiTree sends the browser back with a one-time code, the backend asks WikiTree whose it is and checks the WikiTree ID
-// against its list (js/team.js), and gives this page a token that is kept in this browser for up to six hours. Without a backend address the page
+// against its list (js/team.js), and gives this page a token that is kept in this browser tab for up to two hours. Without a backend address the page
 // shows data/data.js.
 
 const backend = { url: backendAddress(BACKEND_URL, location.search), unlocked: false, busy: '', message: '', cached: false };

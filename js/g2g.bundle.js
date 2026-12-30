@@ -7,8 +7,8 @@
 // Placeholder names come from the templates in the Social Scheduler (src/templates.ts) and, for the Cemetery
 // Showcase, from the "Fill from sheet" plan (CEMETERY, N, CATEGORY URL). If a template is renamed there, rename it here.
 
-const VERSION = '0.8.9';
-const RELEASED = '2026-12-25';
+const VERSION = '0.8.10';
+const RELEASED = '2026-12-30';
 
 // The web address of the deployed Apps Script backend (ends in /exec). Leave it empty to switch live refresh and saving picks off: the page then
 // shows the data in data/data.js. It is an address, not a secret.
@@ -949,7 +949,7 @@ function parseCsv(text, sep = ';') {
 // The leader sees the numbers in editable boxes before they go into the post. One search per request, one after another.
 
 
-const PLUS = 'https://plus.wikitree.com/function/WTWebProfileSearch/ShowcasePicker';
+const PLUS = 'https://plus.wikitree.com/function/WTWebProfileSearch/showcasepicker';
 const MAX_ROWS = 30000; // about 6 MB of CSV; a bigger group is counted but not summarized. WikiTree+ sends 5,000 unless both sizes are given.
 const CSV_SIZE = `exportname=web-csv&MaxProfiles=${MAX_ROWS}&PageSize=${MAX_ROWS}`;
 
@@ -1090,7 +1090,7 @@ async function lookupCoordinators(surname, fetchFn = (...args) => fetch(...args)
   const slug = String(surname || '').trim().replace(/\s+/g, '_').toUpperCase();
   if (!slug) return { ok: false, coordinators: [], error: 'Type the surname first.' };
   try {
-    const res = await fetchFn(`${GENEALOGY}${encodeURIComponent(slug)}?appId=ShowcasePicker`); // App Policies: a page request names the app
+    const res = await fetchFn(`${GENEALOGY}${encodeURIComponent(slug)}?appId=showcasepicker`); // App Policies: a page request names the app
     // A bot check answers 202 with no coordinator on it, which must not read as "this study has none".
     if (!res.ok || (res.status && res.status !== 200)) return { ok: false, coordinators: [], error: 'WikiTree did not answer for the coordinator. Type the leaders in by hand.' };
     return { ok: true, coordinators: parseCoordinators(await res.text()) };
@@ -1103,7 +1103,7 @@ async function lookupCoordinators(surname, fetchFn = (...args) => fetch(...args)
 // A cemetery category: how many profiles are in it, and the cemetery's own Space page if its category info box names one.
 // Both come from WikiTree+'s category search (WTCatSearch), which reads the CategoryInfoBox of each category.
 
-const CATS = 'https://plus.wikitree.com/function/WTCatSearch/ShowcasePicker.json';
+const CATS = 'https://plus.wikitree.com/function/WTCatSearch/showcasepicker.json';
 
 /** A category name in one form for comparing: "Fairmont Cemetery, Raton" and "Fairmont_Cemetery,_Raton" are the same. */
 function categoryKey(name) {
@@ -1223,7 +1223,7 @@ async function lookupCategorySurnames(name, fetchFn = (...args) => fetch(...args
 // The location tag for a cemetery post: the most specific place above the cemetery that has a geographical WikiTree project,
 // using the G2G tag that project names (Help:Projects and each project page, read 6 December 2026); otherwise the country.
 
-const CIB = 'https://plus.wikitree.com/function/WTCatCIBSearch/ShowcasePicker.json';
+const CIB = 'https://plus.wikitree.com/function/WTCatCIBSearch/showcasepicker.json';
 
 // Place name (lower case) -> [G2G tag, project]. US states only count inside the United States (Georgia is also a country).
 const US_STATE_PROJECTS = {
@@ -1357,7 +1357,7 @@ function variantPages(kind, name) {
 
 // The API gives a page's text ("bio") only when all fields are asked for (fields=*); naming it alone returns nothing.
 async function apiProfile(page, fetchFn) {
-  const res = await fetchFn(`${API}?action=getProfile&appId=ShowcasePicker&key=${encodeURIComponent(page)}&fields=*`);
+  const res = await fetchFn(`${API}?action=getProfile&appId=showcasepicker&key=${encodeURIComponent(page)}&fields=*`);
   if (!res.ok) throw new Error('not ok');
   const json = await res.json();
   const row = Array.isArray(json) ? json[0] : null;
@@ -1520,7 +1520,7 @@ const norm = (s) => String(s || '').trim().toLowerCase();
 const csvUrl = (tab) => `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent(tab)}`;
 
 /** A G2G post typed as its link or as its number alone, as the standard address; '' for anything else. */
-function g2gLink(value) {
+function g2gPostLink(value) {
   const id = g2gId(value);
   return id ? `https://www.wikitree.com/g2g/${id}` : '';
 }
@@ -1541,7 +1541,7 @@ function findJoinLinks(csvText) {
     const kind = JOIN_ROWS[norm(row[kindAt])];
     const value = String(row[linkAt] || '').trim();
     if (!kind || !value) continue;
-    if (g2gLink(value)) links[kind] = g2gLink(value);
+    if (g2gPostLink(value)) links[kind] = g2gPostLink(value);
     else bad[kind] = value;
   }
   return { ok: true, links, bad };
@@ -1653,16 +1653,21 @@ async function callBackend(url, payload, fetchFn = (...args) => fetch(...args)) 
 // Signing in with WikiTree, the way the Challenge Kit and the Marathon Kit do it. WikiTree's own login page sends the browser back with a
 // one-time code (?authcode=...). The page hands the code to the Apps Script backend, which asks WikiTree whose it is, checks the WikiTree ID
 // against its list (js/team.js), and answers with a token. The page keeps only that token (and the WikiTree ID, to show who is signed in), in
-// this browser, until it runs out (six hours) or the person signs out. The page never sees a password. No imports: both pages and the tests use it.
+// this browser tab, until it runs out (two hours), the tab closes, or the person signs out, which also cancels it on the backend. The page never sees a password. No imports: both pages and the tests use it.
 
-const KEY = 'showcase-picker.login.v1'; // { token, id }; the picker and the G2G page are on one address, so one sign-in serves both
+const KEY = 'showcase-picker.login.v1'; // { token, id }; the picker and the G2G page are on one address, so one sign-in serves both while the person stays in the tab
 const LOGIN_URL = 'https://api.wikitree.com/api.php';
-const LOGIN_APP_ID = 'ShowcasePicker';
+const LOGIN_APP_ID = 'showcasepicker';
 
-/** The browser's local storage, or a stand-in that forgets on reload when the browser will not give it (private mode, a blocked file page). */
+/** This tab's storage (cleared when the tab closes), or a stand-in that forgets on reload when the browser will not give it (private mode, a blocked file page). */
 function browserStorage() {
   try {
-    const s = window.localStorage;
+    window.localStorage.removeItem(KEY); // versions up to 0.8.9 kept the sign-in here, where it outlived the tab
+  } catch {
+    // No local storage: nothing to clean up.
+  }
+  try {
+    const s = window.sessionStorage;
     s.getItem(KEY);
     return s;
   } catch {
@@ -1699,7 +1704,7 @@ function write(storage, value) {
 
 /**
  * A sign-in for this browser. `send(payload)` posts one request to the backend and resolves to its reply (js/backend.js callBackend).
- * begin() finishes a sign-in WikiTree just sent the browser back from; ask() sends a request with the token; signOut() forgets it.
+ * begin() finishes a sign-in WikiTree just sent the browser back from; ask() sends a request with the token; signOut() forgets it and has the backend cancel it.
  */
 function createSession(storage, send) {
   let current = read(storage);
@@ -1730,9 +1735,12 @@ function createSession(storage, send) {
       }
       return reply;
     },
-    signOut() {
+    /** Signs out here at once, then asks the backend to cancel the token. Resolves to its reply, or null when nobody was signed in. */
+    async signOut() {
+      const token = current ? current.token : '';
       current = null;
       write(storage, null);
+      return token ? send({ action: 'logout', token }) : null;
     },
   };
 }

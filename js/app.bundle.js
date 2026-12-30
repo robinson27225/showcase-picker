@@ -7,8 +7,8 @@
 // Placeholder names come from the templates in the Social Scheduler (src/templates.ts) and, for the Cemetery
 // Showcase, from the "Fill from sheet" plan (CEMETERY, N, CATEGORY URL). If a template is renamed there, rename it here.
 
-const VERSION = '0.8.9';
-const RELEASED = '2026-12-25';
+const VERSION = '0.8.10';
+const RELEASED = '2026-12-30';
 
 // The web address of the deployed Apps Script backend (ends in /exec). Leave it empty to switch live refresh and saving picks off: the page then
 // shows the data in data/data.js. It is an address, not a secret.
@@ -1209,16 +1209,21 @@ async function callBackend(url, payload, fetchFn = (...args) => fetch(...args)) 
 // Signing in with WikiTree, the way the Challenge Kit and the Marathon Kit do it. WikiTree's own login page sends the browser back with a
 // one-time code (?authcode=...). The page hands the code to the Apps Script backend, which asks WikiTree whose it is, checks the WikiTree ID
 // against its list (js/team.js), and answers with a token. The page keeps only that token (and the WikiTree ID, to show who is signed in), in
-// this browser, until it runs out (six hours) or the person signs out. The page never sees a password. No imports: both pages and the tests use it.
+// this browser tab, until it runs out (two hours), the tab closes, or the person signs out, which also cancels it on the backend. The page never sees a password. No imports: both pages and the tests use it.
 
-const KEY = 'showcase-picker.login.v1'; // { token, id }; the picker and the G2G page are on one address, so one sign-in serves both
+const KEY = 'showcase-picker.login.v1'; // { token, id }; the picker and the G2G page are on one address, so one sign-in serves both while the person stays in the tab
 const LOGIN_URL = 'https://api.wikitree.com/api.php';
-const LOGIN_APP_ID = 'ShowcasePicker';
+const LOGIN_APP_ID = 'showcasepicker';
 
-/** The browser's local storage, or a stand-in that forgets on reload when the browser will not give it (private mode, a blocked file page). */
+/** This tab's storage (cleared when the tab closes), or a stand-in that forgets on reload when the browser will not give it (private mode, a blocked file page). */
 function browserStorage() {
   try {
-    const s = window.localStorage;
+    window.localStorage.removeItem(KEY); // versions up to 0.8.9 kept the sign-in here, where it outlived the tab
+  } catch {
+    // No local storage: nothing to clean up.
+  }
+  try {
+    const s = window.sessionStorage;
     s.getItem(KEY);
     return s;
   } catch {
@@ -1255,7 +1260,7 @@ function write(storage, value) {
 
 /**
  * A sign-in for this browser. `send(payload)` posts one request to the backend and resolves to its reply (js/backend.js callBackend).
- * begin() finishes a sign-in WikiTree just sent the browser back from; ask() sends a request with the token; signOut() forgets it.
+ * begin() finishes a sign-in WikiTree just sent the browser back from; ask() sends a request with the token; signOut() forgets it and has the backend cancel it.
  */
 function createSession(storage, send) {
   let current = read(storage);
@@ -1286,9 +1291,12 @@ function createSession(storage, send) {
       }
       return reply;
     },
-    signOut() {
+    /** Signs out here at once, then asks the backend to cancel the token. Resolves to its reply, or null when nobody was signed in. */
+    async signOut() {
+      const token = current ? current.token : '';
       current = null;
       write(storage, null);
+      return token ? send({ action: 'logout', token }) : null;
     },
   };
 }
@@ -1387,7 +1395,7 @@ const norm = (s) => String(s || '').trim().toLowerCase();
 const csvUrl = (tab) => `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent(tab)}`;
 
 /** A G2G post typed as its link or as its number alone, as the standard address; '' for anything else. */
-function g2gLink(value) {
+function g2gPostLink(value) {
   const id = g2gId(value);
   return id ? `https://www.wikitree.com/g2g/${id}` : '';
 }
@@ -1408,7 +1416,7 @@ function findJoinLinks(csvText) {
     const kind = JOIN_ROWS[norm(row[kindAt])];
     const value = String(row[linkAt] || '').trim();
     if (!kind || !value) continue;
-    if (g2gLink(value)) links[kind] = g2gLink(value);
+    if (g2gPostLink(value)) links[kind] = g2gPostLink(value);
     else bad[kind] = value;
   }
   return { ok: true, links, bad };
@@ -2049,11 +2057,14 @@ function customForm(kind) {
     <p class="sp-muted">Use this for a study prepared after the last refresh, or a different pick. The link is built from the name if you leave it empty, so check that it opens.</p></details>`;
 }
 
-/** "Make the G2G post": opens the G2G post page with the form filled in from the pick. Empty when the pick is not in the data. */
+/**
+ * "Make the G2G post": opens the G2G post page with the form filled in from the pick. Empty when the pick is not in the data.
+ * rel="opener" (it is our own page) makes the browser copy this tab's sign-in to the new tab; with "noopener" it would ask for a sign-in again.
+ */
 function g2gButton(kind, c, small = true) {
   const item = itemForChoice(kind, c);
   const href = item ? g2gLink(kind, item) : '';
-  return href ? `<a class="btn btn-secondary${small ? ' btn-sm' : ''}" href="${esc(href)}" target="_blank" rel="noopener" title="Opens the G2G post page with this pick filled in">Make the G2G post</a>` : '';
+  return href ? `<a class="btn btn-secondary${small ? ' btn-sm' : ''}" href="${esc(href)}" target="_blank" rel="opener" title="Opens the G2G post page with this pick filled in">Make the G2G post</a>` : '';
 }
 
 /** The region of a cemetery pick: the candidate list's, or the one chosen on the typed-in form; '' when it is not known. */
@@ -2354,7 +2365,7 @@ async function copyWeekRows(rows) {
 // ------------------------------------------------------------------------------------------------------------ backend
 // The Apps Script backend (apps-script/) reads the sheets and Trello live and writes picks back. You sign in with WikiTree (the way the
 // Challenge Kit does): WikiTree sends the browser back with a one-time code, the backend asks WikiTree whose it is and checks the WikiTree ID
-// against its list (js/team.js), and gives this page a token that is kept in this browser for up to six hours. Without a backend address the page
+// against its list (js/team.js), and gives this page a token that is kept in this browser tab for up to two hours. Without a backend address the page
 // shows data/data.js.
 
 const backend = { url: backendAddress(BACKEND_URL, location.search), unlocked: false, busy: '', message: '', cached: false };

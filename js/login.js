@@ -1,16 +1,21 @@
 // Signing in with WikiTree, the way the Challenge Kit and the Marathon Kit do it. WikiTree's own login page sends the browser back with a
 // one-time code (?authcode=...). The page hands the code to the Apps Script backend, which asks WikiTree whose it is, checks the WikiTree ID
 // against its list (js/team.js), and answers with a token. The page keeps only that token (and the WikiTree ID, to show who is signed in), in
-// this browser, until it runs out (six hours) or the person signs out. The page never sees a password. No imports: both pages and the tests use it.
+// this browser tab, until it runs out (two hours), the tab closes, or the person signs out, which also cancels it on the backend. The page never sees a password. No imports: both pages and the tests use it.
 
-const KEY = 'showcase-picker.login.v1'; // { token, id }; the picker and the G2G page are on one address, so one sign-in serves both
+const KEY = 'showcase-picker.login.v1'; // { token, id }; the picker and the G2G page are on one address, so one sign-in serves both while the person stays in the tab
 export const LOGIN_URL = 'https://api.wikitree.com/api.php';
-export const LOGIN_APP_ID = 'ShowcasePicker';
+export const LOGIN_APP_ID = 'showcasepicker';
 
-/** The browser's local storage, or a stand-in that forgets on reload when the browser will not give it (private mode, a blocked file page). */
+/** This tab's storage (cleared when the tab closes), or a stand-in that forgets on reload when the browser will not give it (private mode, a blocked file page). */
 export function browserStorage() {
   try {
-    const s = window.localStorage;
+    window.localStorage.removeItem(KEY); // versions up to 0.8.9 kept the sign-in here, where it outlived the tab
+  } catch {
+    // No local storage: nothing to clean up.
+  }
+  try {
+    const s = window.sessionStorage;
     s.getItem(KEY);
     return s;
   } catch {
@@ -47,7 +52,7 @@ function write(storage, value) {
 
 /**
  * A sign-in for this browser. `send(payload)` posts one request to the backend and resolves to its reply (js/backend.js callBackend).
- * begin() finishes a sign-in WikiTree just sent the browser back from; ask() sends a request with the token; signOut() forgets it.
+ * begin() finishes a sign-in WikiTree just sent the browser back from; ask() sends a request with the token; signOut() forgets it and has the backend cancel it.
  */
 export function createSession(storage, send) {
   let current = read(storage);
@@ -78,9 +83,12 @@ export function createSession(storage, send) {
       }
       return reply;
     },
-    signOut() {
+    /** Signs out here at once, then asks the backend to cancel the token. Resolves to its reply, or null when nobody was signed in. */
+    async signOut() {
+      const token = current ? current.token : '';
       current = null;
       write(storage, null);
+      return token ? send({ action: 'logout', token }) : null;
     },
   };
 }
