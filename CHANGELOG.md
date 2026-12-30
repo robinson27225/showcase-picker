@@ -4,6 +4,11 @@ Versions are `0.x` while the page is being tried out. The current version is sho
 `VERSION` and `RELEASED` in `js/config.js`, `version` in `package.json`, and add an entry here (a test checks they agree).
 Documentation-only changes (README) don't get a new version.
 
+## 0.8.11 (2026-12-30)
+
+- **The G2G page no longer opens on an earlier week's showcase.** It kept the last form in the browser with no date, so someone who makes the post without choosing the pick on the same computer kept seeing the old study. A form is now kept only for its own post day; after that it starts empty and the name comes from the schedule sheet. Reported by Wall-7415.
+- A form typed before this update that did not come from a pick is cleared once, because it has no date.
+
 ## 0.8.10 (2026-12-30)
 
 - **Sign out now cancels the sign-in on the backend too.** Before, it was only erased from the browser and ran out by itself later.

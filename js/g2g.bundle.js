@@ -7,7 +7,7 @@
 // Placeholder names come from the templates in the Social Scheduler (src/templates.ts) and, for the Cemetery
 // Showcase, from the "Fill from sheet" plan (CEMETERY, N, CATEGORY URL). If a template is renamed there, rename it here.
 
-const VERSION = '0.8.10';
+const VERSION = '0.8.11';
 const RELEASED = '2026-12-30';
 
 // The web address of the deployed Apps Script backend (ends in /exec). Leave it empty to switch live refresh and saving picks off: the page then
@@ -891,13 +891,17 @@ function g2gPost(kind, fields = {}, sheetJoins) {
  * Fills the forms from the week's picks made in the Showcase Picker (it keeps them in this browser; see js/app.js).
  * saved: the forms as last kept; chosen: { kind: { 'YYYY-MM-DD': { id, title, g2g } } }; dates: { kind: 'YYYY-MM-DD' } for the week.
  * A pick fills its form once. After that the leader's own edits are kept, until a different pick is made for that day.
+ * A form kept for another post day is not used, so last week's study never shows as this week's.
  * Returns { values, picks } where picks says which showcases had a pick this week.
  */
 function applyPicks(saved, chosen, dates) {
   const values = {};
   const picks = {};
   for (const [kind, iso] of Object.entries(dates)) {
-    const mine = (saved && saved[kind]) || { social: {} };
+    const kept = saved && saved[kind];
+    // forDate is the post day a form was kept for; forms from 0.8.10 and earlier have only the pick's date, or none.
+    const keptFor = kept && (kept.forDate || String(kept.pickKey || '').split('|')[0]);
+    const mine = kept && keptFor === iso ? kept : { social: {} };
     const pick = ((chosen && chosen[kind]) || {})[iso];
     if (!pick) { values[kind] = mine; continue; }
     const key = `${iso}|${pick.id}`;
@@ -1869,6 +1873,7 @@ function setStep(kind, n, on) {
 }
 
 function save() {
+  for (const k of KINDS) state.values[k].forDate = state.dates[k]; // so the form is not used again for another week (applyPicks)
   try { localStorage.setItem(STORE, JSON.stringify(state.values)); } catch { /* the form still works until the page is closed */ }
 }
 

@@ -190,7 +190,7 @@ replaced with account pages). Each tab is filled in for its own day: it shows it
   both pages keep their choices in the same browser. It only sees picks made in the browser it is open in, so a leader on another computer types
   the facts (or you send them the **Make the G2G post** link). Picks that need a login to share between computers are not built.
 - **Make the G2G post** (on a chosen pick, and in the picks list) opens the page with the form filled in. Leaders can also open
-  `g2g.html?kind=ons` (or `ops`, `projects`, `cemeteries`) and type the facts. The form is kept in the browser.
+  `g2g.html?kind=ons` (or `ops`, `projects`, `cemeteries`) and type the facts. The form is kept in the browser until that showcase's next post day, then starts empty.
 - The page needs no code and holds no schedule, so it is safe for any leader to use. The links it carries from the picker are in the web address, nowhere else.
 - Pictures use WikiTree's own address for an image file (from the file name), so the page needs no upload. The defaults are
   `AZPL-31.png` (ONS), `OPS_Images-4.png` (OPS), and `Cemeterist_Project-1.png` (cemeteries); a project's image file name comes from the Project Showcase tab.

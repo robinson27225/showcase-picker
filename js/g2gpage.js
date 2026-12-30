@@ -115,6 +115,7 @@ function setStep(kind, n, on) {
 }
 
 function save() {
+  for (const k of KINDS) state.values[k].forDate = state.dates[k]; // so the form is not used again for another week (applyPicks)
   try { localStorage.setItem(STORE, JSON.stringify(state.values)); } catch { /* the form still works until the page is closed */ }
 }
 

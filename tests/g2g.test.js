@@ -282,6 +282,18 @@ test('applyPicks: the week\'s picks fill the forms once, then the leader\'s edit
   assert.deepEqual(applyPicks({}, {}, dates).picks, {});
 });
 
+test('applyPicks: a form kept from another week starts empty, so the sheet can name this week\'s showcase', () => {
+  const dates = { ops: '2026-12-30' };
+  const old = { social: { facebook: 'https://x.test/1' }, name: 'Fort Randolph, Virginia', tags: 'virginia' };
+  assert.deepEqual(applyPicks({ ops: { ...old, forDate: '2026-12-16' } }, {}, dates).values.ops, { social: {} });
+  assert.deepEqual(applyPicks({ ops: old }, {}, dates).values.ops, { social: {} }, 'a form kept by 0.8.10 or earlier has no date');
+  assert.deepEqual(applyPicks({ ops: { ...old, pickKey: '2026-12-16|Fort Randolph, Virginia' } }, {}, dates).values.ops, { social: {} });
+  const mine = { ...old, name: 'Elmina, Ghana', forDate: '2026-12-30' };
+  assert.deepEqual(applyPicks({ ops: mine }, {}, dates).values.ops, mine, 'this week\'s typing is kept');
+  const picked = { ...old, pickKey: '2026-12-30|Elmina' };
+  assert.deepEqual(applyPicks({ ops: picked }, {}, dates).values.ops, picked, 'an undated form from this week\'s pick is kept');
+});
+
 test('tags have no special characters: accents become plain letters, spaces and hyphens become underscores', () => {
   const p = g2gPost('cemeteries', { name: 'A Cemetery', tags: "Côte d'Ivoire, Guinea-Bissau, new_zealand", surnames: "Müller, O'Brien" });
   assert.deepEqual(p.tags.slice(3), ['cote_divoire', 'guinea_bissau', 'new_zealand', 'muller', 'obrien']);
